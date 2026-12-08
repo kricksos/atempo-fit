@@ -110,11 +110,18 @@ type Props = {
   favoriteIds?: string[];
   pendingFavorites?: string[];
   onFavorite?: (id: string, favorite: boolean) => void;
+  redesign?: boolean;
 };
 
-export function ExerciseMuscleFilters({ catalog, filter, onFilterChange }: { catalog: CatalogExercise[]; filter: string; onFilterChange: (filter: string) => void }) {
+export function ExerciseMuscleFilters({ catalog, filter, onFilterChange, display = "buttons" }: { catalog: CatalogExercise[]; filter: string; onFilterChange: (filter: string) => void; display?: "buttons" | "select" }) {
   const hasOther = catalog.some((exercise) => !isKnownMuscle(exercise.primaryMuscle));
   const filters = [{ value: "all", label: "Todos" }, ...muscleGroups, ...(hasOther ? [{ value: "other", label: "Otros" }] : [])];
+
+  if (display === "select") {
+    return <select aria-label="Grupo muscular" value={filter} onChange={(event) => onFilterChange(event.target.value)} className="min-h-11 w-full rounded-xl border border-[#bddbd4] bg-white px-3 text-sm font-semibold text-[#315d5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08786f]">
+      {filters.map((item) => <option key={item.value} value={item.value}>{item.value === "all" ? "Todos los músculos" : item.label}</option>)}
+    </select>;
+  }
 
   return (
     <div role="group" aria-label="Filtrar catálogo por músculo" className="flex gap-2 overflow-x-auto pb-2 sm:flex-wrap sm:overflow-visible sm:pb-0">
@@ -127,42 +134,47 @@ export function ExerciseMuscleFilters({ catalog, filter, onFilterChange }: { cat
   );
 }
 
-export function ExerciseCatalogSelector({ catalog, selectedIds, onToggle, externalFilter, editorMode = false, limitReached = false, layout = "list", favoriteIds = [], pendingFavorites = [], onFavorite }: Props) {
+export function ExerciseCatalogSelector({ catalog, selectedIds, onToggle, externalFilter, editorMode = false, limitReached = false, layout = "list", favoriteIds = [], pendingFavorites = [], onFavorite, redesign = false }: Props) {
   const [localFilter, setLocalFilter] = useState("all");
   const filter = externalFilter ?? localFilter;
   const [search, setSearch] = useState("");
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const query = normalizeSearch(search);
   const pendingCount = catalog.filter((exercise) => exercise.available === false).length;
+  const hasBarbellPress = editorMode && catalog.some((exercise) => exercise.name === "Press banca con barra" && exercise.available !== false);
   const filtered = catalog.filter((exercise) => {
     const matchesMuscle = filter === "all" || (filter === "other" ? !isKnownMuscle(exercise.primaryMuscle) : exercise.primaryMuscle === filter);
-    return matchesMuscle && (!favoritesOnly || favoriteIds.includes(exercise.id)) && normalizeSearch(exercise.name).includes(query);
+    const hiddenDuplicate = hasBarbellPress && exercise.name === "Press banca" && !selectedIds.includes(exercise.id) &&
+      !(favoritesOnly && favoriteIds.includes(exercise.id));
+    return !hiddenDuplicate && matchesMuscle && (!favoritesOnly || favoriteIds.includes(exercise.id)) && normalizeSearch(exercise.name).includes(query);
   });
   const groups = [
     ...muscleGroups.map((group) => ({ ...group, exercises: filtered.filter((exercise) => exercise.primaryMuscle === group.value) })),
     { value: "other", label: "Otros", exercises: filtered.filter((exercise) => !isKnownMuscle(exercise.primaryMuscle)) },
   ].filter((group) => group.exercises.length > 0);
   return (
-    <aside id={editorMode ? "catalogo-ejercicios" : undefined} className="min-w-0 scroll-mt-4 rounded-2xl border border-[#d2dec9] bg-[#f3f7ed] p-4">
+    <aside id={editorMode ? "catalogo-ejercicios" : undefined} className={`min-w-0 scroll-mt-4 rounded-2xl border p-4 ${redesign ? "border-[#d3e6e2] bg-white shadow-[0_8px_24px_rgba(20,54,57,0.04)]" : "border-[#d2dec9] bg-[#f3f7ed]"}`}>
       <div className="flex items-start justify-between gap-3">
-        <div><h2 className="text-sm font-semibold">{editorMode ? "Catálogo de ejercicios" : "Añadir ejercicios"}</h2><p className="mt-1 text-xs text-[#68736b]">Pulsa un ejercicio para añadirlo o quitarlo del día.</p></div>
-        <span className="rounded-full bg-[#e7f5b4] px-2.5 py-1 text-xs font-semibold text-[#3d4a24]">{selectedIds.length} {selectedIds.length === 1 ? "añadido" : "añadidos"}</span>
+        <div><h2 className={redesign ? "text-base font-semibold text-[#172f3b]" : "text-sm font-semibold"}>{editorMode ? "Catálogo de ejercicios" : "Añadir ejercicios"}</h2><p className="mt-1 text-xs text-[#68736b]">Pulsa un ejercicio para añadirlo o quitarlo del día.</p></div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${redesign ? "bg-[#e7f6f3] text-[#08786f]" : "bg-[#e7f5b4] text-[#3d4a24]"}`}>{selectedIds.length} {selectedIds.length === 1 ? "añadido" : "añadidos"}</span>
       </div>
-      {editorMode && <a href="#ejercicios-del-dia" className="mt-3 inline-block text-xs font-semibold text-[#60703d] underline lg:hidden">Ver ejercicios del día ({selectedIds.length})</a>}
+      {editorMode && <a href="#ejercicios-del-dia" className={`mt-3 inline-block text-xs font-semibold underline lg:hidden ${redesign ? "text-[#08786f]" : "text-[#60703d]"}`}>Ver ejercicios del día ({selectedIds.length})</a>}
       {limitReached && <p role="status" className="mt-3 text-xs leading-5 text-[#805321]">Has alcanzado el límite de 12 ejercicios para este día. Elimina uno para añadir otro.</p>}
       {catalog.some((exercise) => exercise.illustration) && <p className="mt-3 text-xs leading-5 text-[#68736b]">Ilustraciones orientativas generadas con IA; no sustituyen una guía profesional de técnica.</p>}
       {pendingCount > 0 && <p className="mt-2 text-xs leading-5 text-[#805321]">{pendingCount} {pendingCount === 1 ? "ejercicio pendiente" : "ejercicios pendientes"} de activación en la base de datos.</p>}
-      <label className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-[#cfd7c8] bg-white px-3 text-sm text-[#68736b]">
-        <Search size={16} aria-hidden="true" />
-        <input aria-label="Buscar ejercicio" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar ejercicio" className="w-full bg-transparent outline-none" />
-      </label>
-      {onFavorite && <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)} className="mt-3 min-h-11 rounded-full border border-[#a5b979] bg-white px-4 text-sm font-semibold text-[#52682f]">{favoritesOnly ? "Ver todos" : "Solo favoritos"}</button>}
+      <div className={redesign ? "mt-4 flex flex-wrap items-center gap-3" : ""}>
+        <label className={`flex min-h-11 items-center gap-2 rounded-xl border bg-white px-3 text-sm text-[#68736b] ${redesign ? "min-w-0 flex-1 basis-48 border-[#d3e6e2] focus-within:ring-2 focus-within:ring-[#08786f]" : "mt-4 border-[#cfd7c8]"}`}>
+          <Search size={16} aria-hidden="true" />
+          <input aria-label="Buscar ejercicio" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar ejercicio" className="w-full min-w-0 bg-transparent outline-none" />
+        </label>
+        {onFavorite && <button type="button" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly(!favoritesOnly)} className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${redesign ? favoritesOnly ? "border-[#08786f] bg-[#e7f6f3] text-[#08786f]" : "border-[#bddbd4] bg-white text-[#315d5a] hover:bg-[#f3faf8]" : "mt-3 border-[#a5b979] bg-white text-[#52682f]"}`}>{favoritesOnly ? "Ver todos" : "Solo favoritos"}</button>}
+      </div>
       {externalFilter === undefined && <div className="mt-4">
         <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#68736b]">Músculos</p>
         <ExerciseMuscleFilters catalog={catalog} filter={filter} onFilterChange={setLocalFilter} />
       </div>}
       <p className="mt-2 text-xs text-[#68736b]" aria-live="polite">{filtered.length} {filtered.length === 1 ? "ejercicio encontrado" : "ejercicios encontrados"}</p>
-      <div className="mt-4 max-h-[65vh] space-y-5 overflow-y-auto overscroll-contain pr-1 lg:max-h-[650px]">
+      <div className={`mt-4 space-y-5 overscroll-contain pr-1 ${redesign ? "lg:max-h-[650px] lg:overflow-y-auto" : "max-h-[65vh] overflow-y-auto lg:max-h-[650px]"}`}>
         {groups.map((group) => (
           <section key={group.value}>
             <h3 className="mb-2 flex items-center justify-between gap-2 text-xs font-semibold"><span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 ${filterColors[group.value].chip}`}><span aria-hidden="true" className={`size-2 rounded-full ${filterColors[group.value].dot}`} />{group.label}</span><span className="text-[#526052]">{group.exercises.length}</span></h3>
@@ -175,17 +187,17 @@ export function ExerciseCatalogSelector({ catalog, selectedIds, onToggle, extern
                 return (
                   <div key={exercise.id} className="relative">
                   {onFavorite && exercise.available !== false && <div className="absolute left-2 top-2 z-10"><FavoriteButton name={exercise.name} favorite={favoriteIds.includes(exercise.id)} disabled={pendingFavorites.includes(`exercise:${exercise.id}`)} onClick={() => onFavorite(exercise.id, favoriteIds.includes(exercise.id))} /></div>}
-                  <button type="button" onClick={() => onToggle(exercise.id)} disabled={!added && (exercise.available === false || blockedByLimit)} aria-pressed={added} aria-label={`${exercise.name}, ${added ? "quitar del día" : exercise.available === false ? "pendiente de activación" : blockedByLimit ? "límite de ejercicios alcanzado" : "añadir al día"}`} className={`exercise-motion-card flex flex-col h-full w-full overflow-hidden rounded-2xl border text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#72873f] disabled:cursor-not-allowed ${exercise.available === false && !added ? "opacity-70" : ""} ${added ? "border-[#72873f] bg-[#f2facd]" : "border-[#dfe4d8] bg-white hover:border-[#72873f] hover:shadow-sm"}`}>
+                  <button type="button" onClick={() => onToggle(exercise.id)} disabled={!added && (exercise.available === false || blockedByLimit)} aria-pressed={added} aria-label={`${exercise.name}, ${added ? "quitar del día" : exercise.available === false ? "pendiente de activación" : blockedByLimit ? "límite de ejercicios alcanzado" : "añadir al día"}`} className={`exercise-motion-card flex flex-col h-full w-full overflow-hidden rounded-2xl border text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 ${redesign ? "focus-visible:outline-[#08786f]" : "focus-visible:outline-[#72873f]"} disabled:cursor-not-allowed ${exercise.available === false && !added ? "opacity-70" : ""} ${redesign ? added ? "border-[#08786f] bg-[#edf9f6] ring-1 ring-[#08786f]" : "border-[#dce8e5] bg-white hover:border-[#73b6aa] hover:shadow-sm" : added ? "border-[#72873f] bg-[#f2facd]" : "border-[#dfe4d8] bg-white hover:border-[#72873f] hover:shadow-sm"}`}>
                     <span className={`relative block aspect-[4/3] w-full shrink-0 overflow-hidden ${exercise.imageBackground === "dark" ? "bg-[#090a0d]" : "bg-[#edf0e7]"}`}>
                       <ExerciseImage exercise={exercise} />
-                      <span className={`absolute right-2 top-2 grid size-8 place-items-center rounded-full shadow-sm ${added ? "bg-[#72873f] text-white" : "bg-white text-[#3d4a24]"}`}>{added ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}</span>
+                      <span className={`absolute right-2 top-2 grid size-8 place-items-center rounded-full shadow-sm ${redesign ? added ? "bg-[#08786f] text-white" : "bg-white text-[#08786f]" : added ? "bg-[#72873f] text-white" : "bg-white text-[#3d4a24]"}`}>{added ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}</span>
                     </span>
                     <span className="block p-3">
                       <span className="block text-sm font-semibold leading-snug text-[#18231f]">{exercise.name}</span>
                       {exercise.trialNote && <span className="mt-1 block rounded-md bg-[#fff3db] px-2 py-1 text-[11px] font-medium leading-4 text-[#805321]">Prueba: {exercise.trialNote}</span>}
                       <span className="mt-1 block text-xs text-[#68736b]">{muscleSummary(exercise) || muscleLabels[exercise.primaryMuscle ?? ""] || group.label}</span>
                       <span className="mt-1 block text-[11px] text-[#819078]">{difficulty} · {equipment}</span>
-                      <span className={`mt-2 block text-xs font-semibold ${added ? "text-[#60703d]" : "text-[#72873f]"}`}>{added ? "Añadido · tocar para quitar" : exercise.available === false ? "Pendiente de activación" : blockedByLimit ? "Límite alcanzado" : "Añadir"}</span>
+                      <span className={`mt-2 block text-xs font-semibold ${redesign ? "text-[#08786f]" : added ? "text-[#60703d]" : "text-[#72873f]"}`}>{added ? "Añadido · tocar para quitar" : exercise.available === false ? "Pendiente de activación" : blockedByLimit ? "Límite alcanzado" : "Añadir"}</span>
                     </span>
                   </button></div>
                 );

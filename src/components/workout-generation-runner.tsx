@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { NavigationLink } from "@/components/navigation-control";
+import { PlanPreparationLayout, preparationPrimary, preparationSecondary } from "@/components/plan-preparation-layout";
 import { adaptationProposalFromResponse, WorkoutAdaptationNotice, type AdaptationProposal } from "@/components/workout-adaptation-notice";
 import type { WorkoutAdaptation } from "@/features/planning/engine";
 
@@ -56,17 +56,14 @@ export function WorkoutGenerationRunner({ initial, review = false, returnToPrevi
     return () => window.clearInterval(timer);
   }, [busy, stages.length]);
 
-  return (
-    <main className="min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl flex-col items-center justify-center text-center">
-        <span className="grid size-14 place-items-center rounded-2xl bg-[#18231f] text-[#d7f36b]">{busy ? <LoaderCircle size={26} className="animate-spin" /> : message ? <Check size={26} /> : "!"}</span>
-        <h1 className="mt-8 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{busy ? "Preparando tu plan" : proposal ? "Revisa tu rutina adaptada" : message ? "Plan preparado." : "No se ha generado el plan"}</h1>
-        <p className="mt-3 max-w-md text-[#68736b]">{busy ? stages[stageIndex] : proposal ? "Todavía no se ha activado la nueva rutina. Revisa los ejercicios y avisos antes de continuar." : message ?? "Puedes revisar tus datos antes de intentarlo de nuevo."}</p>
-        {busy || message ? <><div className="mt-8 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#dfe4d8]"><div className="h-full rounded-full bg-[#72873f] transition-all duration-500" style={{ width: `${message ? 100 : Math.round(((stageIndex + 1) / stages.length) * 100)}%` }} /></div><ul className="mt-8 space-y-2 text-left">{stages.map((stage, index) => <li key={stage} className={`flex items-center gap-2 text-sm ${message || index <= stageIndex ? "font-semibold text-[#3d4a24]" : "text-[#a7b09c]"}`}>{message || index < stageIndex ? <Check size={15} className="text-[#72873f]" /> : index === stageIndex ? <LoaderCircle size={15} className="animate-spin" /> : <span className="size-[15px]" />}{stage}</li>)}</ul></> : null}
-        {proposal ? <><div className="mt-6 w-full"><WorkoutAdaptationNotice adaptations={proposal.adaptations} proposal={proposal} /></div><button type="button" onClick={() => void generate(proposal.adaptationToken)} className="mt-6 rounded-full bg-[#18231f] px-6 py-3 text-sm font-semibold text-white">Activar rutina adaptada</button><NavigationLink href={!initial && !review ? "/workout/builder?setup=chooser" : "/dashboard?tab=training"} kind="back" className="mt-4">Cancelar</NavigationLink></> : null}
-        {error ? <><p className="mt-6 text-sm font-semibold text-[#a64e3c]">{error}</p><button type="button" onClick={() => void generate()} className="mt-5 rounded-full bg-[#18231f] px-6 py-3 text-sm font-semibold text-white">Volver a intentarlo</button><Link href="/checkin?mode=workout" className="mt-4 text-sm font-semibold underline">Revisar material y restricciones</Link>{!initial && !review ? <NavigationLink href="/workout/builder?setup=chooser" kind="back" className="mt-4">Volver al configurador</NavigationLink> : <NavigationLink href="/dashboard" kind="dashboard" className="mt-4">Volver al panel</NavigationLink>}</> : null}
-        {message ? <>{adaptations.length ? <div className="mt-6 w-full"><WorkoutAdaptationNotice adaptations={adaptations} /></div> : null}<NavigationLink href={returnToPreview ? "/preview" : "/dashboard?tab=training"} kind="dashboard" className="mt-8">{returnToPreview ? "Continuar" : "Ver mi plan"}</NavigationLink></> : null}
-      </div>
-    </main>
-  );
+  return <PlanPreparationLayout
+    state={busy ? "loading" : proposal ? "review" : message ? "ready" : "error"}
+    title={busy ? "Preparando tu plan" : proposal ? "Revisa tu rutina adaptada" : message ? "Plan preparado." : "No se ha generado el plan"}
+    description={busy ? stages[stageIndex] : proposal ? "Todavía no se ha activado la nueva rutina. Revisa los ejercicios y avisos antes de continuar." : message ?? "Puedes revisar tus datos antes de intentarlo de nuevo."}
+    details={proposal ? <WorkoutAdaptationNotice adaptations={proposal.adaptations} proposal={proposal} /> : message && adaptations.length ? <WorkoutAdaptationNotice adaptations={adaptations} /> : undefined}
+  >
+    {proposal ? <div className="mt-6 flex flex-wrap gap-3"><button type="button" onClick={() => void generate(proposal.adaptationToken)} className={preparationPrimary}>Activar rutina adaptada</button><NavigationLink href={!initial && !review ? "/workout/builder?setup=chooser" : "/dashboard?tab=training"} kind="back" className={preparationSecondary}>Cancelar</NavigationLink></div> : null}
+    {error ? <><p className="mt-5 text-sm font-semibold text-[#a64e3c]" role="alert">{error}</p><div className="mt-5 flex flex-wrap gap-3"><button type="button" onClick={() => void generate()} className={preparationPrimary}>Volver a intentarlo</button>{!initial && !review ? <NavigationLink href="/workout/builder?setup=chooser" kind="back" className={preparationSecondary}>Volver al configurador</NavigationLink> : <NavigationLink href="/dashboard" kind="dashboard" className={preparationSecondary}>Volver al panel</NavigationLink>}</div><Link href="/checkin?mode=workout" className="mt-4 inline-block text-sm font-semibold text-[#08786f] underline">Revisar tiempo, material y restricciones</Link></> : null}
+    {message ? <div className="mt-6"><NavigationLink href={returnToPreview ? "/preview" : "/dashboard?tab=training"} kind="dashboard" className={preparationSecondary}>{returnToPreview ? "Continuar" : "Ver mi plan"}</NavigationLink></div> : null}
+  </PlanPreparationLayout>;
 }

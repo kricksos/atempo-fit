@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   const isGoogleOAuth = requestUrl.searchParams.get("oauth") === "google";
   const flow = requestUrl.searchParams.get("flow");
   const termsAccepted = requestUrl.searchParams.get("terms_accepted") === "1";
+  let bindingFailed = false;
 
   if (code) {
     const supabase = await createClient();
@@ -45,9 +46,26 @@ export async function GET(request: Request) {
     }
 
     if (onboardingToken && authUser?.id) {
-      const db = createAdminClient();
-      const tokenHash = createHash("sha256").update(onboardingToken).digest("hex");
-      await db.from("onboarding_sessions").update({ auth_user_id: authUser.id }).eq("session_token_hash", tokenHash).in("status", ["completed", "converted"]);
+      try {
+        const db = createAdminClient();
+        const tokenHash = createHash("sha256").update(onboardingToken).digest("hex");
+        const { data: bound, error: bindingError } = await db.from("onboarding_sessions")
+          .update({ auth_user_id: authUser.id })
+          .eq("session_token_hash", tokenHash)
+          .in("status", ["completed", "converted"])
+          .gt("expires_at", new Date().toISOString())
+          .or(`auth_user_id.is.null,auth_user_id.eq.${authUser.id}`)
+          .or(`converted_user_id.is.null,converted_user_id.eq.${authUser.id}`)
+          .select("id")
+          .maybeSingle();
+        if (bindingError || !bound) {
+          console.error("Unable to bind onboarding at confirmation", bindingError?.message ?? "Session unavailable");
+          bindingFailed = true;
+        }
+      } catch (bindingError) {
+        console.error("Unable to bind onboarding at confirmation", bindingError);
+        bindingFailed = true;
+      }
     }
   } else {
     const providerError = requestUrl.searchParams.get("error") || requestUrl.searchParams.get("error_description");
@@ -58,6 +76,7 @@ export async function GET(request: Request) {
   }
 
   const loginUrl = new URL(isGoogleOAuth ? "/login?oauth=1" : "/login?confirmed=1", requestUrl.origin);
+  if (bindingFailed) loginUrl.searchParams.set("binding_failed", "1");
   const response = NextResponse.redirect(loginUrl);
   if (onboardingToken) {
     response.cookies.set("momentum_onboarding_token", onboardingToken, {

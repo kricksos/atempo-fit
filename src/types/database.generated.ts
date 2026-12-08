@@ -14,6 +14,54 @@ export type Database = {
   }
   public: {
     Tables: {
+      premium_gift_operation_locks: {
+        Row: { user_id: string; token: string; created_at: string }
+        Insert: { user_id: string; token?: string; created_at?: string }
+        Update: { user_id?: string; token?: string; created_at?: string }
+        Relationships: []
+      }
+      premium_gifts: {
+        Row: {
+          id: string
+          user_id: string
+          months: number
+          starts_at: string
+          ends_at: string
+          status: string
+          stripe_subscription_id: string | null
+          stripe_schedule_id: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          months: number
+          starts_at: string
+          ends_at: string
+          status: string
+          stripe_subscription_id?: string | null
+          stripe_schedule_id?: string | null
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          months?: number
+          starts_at?: string
+          ends_at?: string
+          status?: string
+          stripe_subscription_id?: string | null
+          stripe_schedule_id?: string | null
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       favorite_exercises: {
         Row: { user_id: string; exercise_id: string }
         Insert: { user_id: string; exercise_id: string }
@@ -1144,6 +1192,44 @@ export type Database = {
           },
         ]
       }
+      profile_goal_history: {
+        Row: {
+          id: string
+          sequence: number
+          user_id: string
+          primary_goal: string
+          target_weight_kg: number | null
+          recorded_at: string
+          is_baseline: boolean
+        }
+        Insert: {
+          id?: string
+          sequence?: never
+          user_id: string
+          primary_goal: string
+          target_weight_kg?: number | null
+          recorded_at?: string
+          is_baseline?: boolean
+        }
+        Update: {
+          id?: string
+          sequence?: never
+          user_id?: string
+          primary_goal?: string
+          target_weight_kg?: number | null
+          recorded_at?: string
+          is_baseline?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "profile_goal_history_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           age: number
@@ -1670,6 +1756,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      account_access_allowed: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      account_controls_ready: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       publish_adjusted_workout: {
         Args: { p_user_id: string; p_plan_id: string; p_expected_version_id: string; p_run_id: string; p_profile: Json; p_days: Json }
         Returns: string

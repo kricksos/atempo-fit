@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { loadEnvConfig } from "@next/env";
 
 import { WorkoutTemplateLibrary } from "../src/components/workout-template-library";
+import { EquipmentSelector } from "../src/components/equipment-selector";
 import { mainMovement } from "../src/features/planning/movement-patterns";
 import { generateInitialPlan } from "../src/features/planning/engine";
 import { estimateStrengthSeconds } from "../src/features/planning/workout-planner";
@@ -13,6 +14,15 @@ import { reviewWorkoutTemplate, workoutTemplates } from "../src/lib/workout-temp
 import { advancedTrainingReadiness, continuityOptions, techniqueOptions } from "../src/lib/training-experience";
 
 async function main() {
+  for (const variant of ["default", "questionnaire"] as const) {
+    const equipmentMarkup = renderToStaticMarkup(React.createElement(EquipmentSelector, { selected: ["Sin material"], onSelect: () => {}, variant }));
+    assert.match(equipmentMarkup, /mancuernas ajustables y un banco ajustable/);
+    assert.match(equipmentMarkup, /No son obligatorios/);
+    const buttons = [...equipmentMarkup.matchAll(/<button\b[^>]*aria-pressed="(true|false)"[^>]*>.*?<\/button>/g)];
+    assert.equal(buttons.find((button) => button[0].includes(">Sin material<"))?.[1], "true");
+    assert.equal(buttons.find((button) => button[0].includes(">Mancuernas<"))?.[1], "false");
+    assert.equal(buttons.find((button) => button[0].includes(">Banco inclinable<"))?.[1], "false");
+  }
   loadEnvConfig(process.cwd());
   const { planning, manual } = await getWorkoutTemplateCatalogs();
   const cards = [...manual.catalog, ...manual.exerciseDetails];

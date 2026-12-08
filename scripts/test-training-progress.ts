@@ -25,6 +25,7 @@ const fourWeeks = sessionsInPeriod(data, 4);
 assert.deepEqual(fourWeeks.map((session) => session.id), ["recent"]);
 const twelveWeeks = sessionsInPeriod(data, 12);
 assert.deepEqual(twelveWeeks.map((session) => session.id), ["older", "recent"]);
+assert.deepEqual(sessionsInPeriod(data, "all").map((session) => session.id), ["old", "older", "recent"]);
 assert.equal(exercisePoints(fourWeeks, "press", "carga")[0].log.id, "heavy");
 assert.equal(exercisePoints(fourWeeks, "press", "repeticiones")[0].log.id, "light");
 assert.equal(exercisePoints(fourWeeks, "plank", "tiempo")[0].value, 30);

@@ -14,6 +14,7 @@ const jobs = [
   { id: "overhead-bar-triceps", file: "overhead-bar-triceps.png", top: 0, height: 1024, halfWidth: 768, mask: false },
   { id: "machine-reverse-hyperextension", file: "machine-reverse-hyperextension.png", top: 0, height: 1024, halfWidth: 768, mask: false },
   { id: "cable-shoulder-press", file: "cable-shoulder-press.png", top: 0, height: 887, halfWidth: 887, mask: false },
+  { id: "dumbbell-bench-press", file: "dumbbell-bench-press.png", top: 145, height: 720, halfWidth: 768, mask: false, extendEdges: true },
   { id: "raised-cable-row", file: "raised-cable-row.png", top: 0, height: 887, halfWidth: 887, mask: false },
   { id: "cable-external-rotation", file: "external-rotation.png", top: 1117, height: 419, halfWidth: 512, mask: false },
 ];
@@ -38,8 +39,28 @@ for (const job of jobs) {
     }
     const canvasWidth = Math.max(width, Math.ceil(job.height * 4 / 3));
     const canvasHeight = Math.max(job.height, Math.ceil(width * 3 / 4));
-    await sharp(frame).resize(canvasWidth, canvasHeight, { fit: "contain", background: "#080a0e" })
-      .webp({ quality: 90 }).toFile(path.join(output, job.id, `${frameName}.webp`));
+    const prepared = sharp(frame);
+    if (job.extendEdges) {
+      const horizontal = canvasWidth - width;
+      const vertical = canvasHeight - job.height;
+      if (vertical !== 0 || horizontal < 2) throw new Error(`No se puede prolongar el fondo de ${job.id}.`);
+      const left = Math.floor(horizontal / 2);
+      const right = Math.ceil(horizontal / 2);
+      const stripWidth = Math.min(24, width);
+      const leftStrip = await sharp(frame).extract({ left: 0, top: 0, width: stripWidth, height: job.height })
+        .flop().resize(left, job.height, { fit: "fill" }).blur(1.2).png().toBuffer();
+      const rightStrip = await sharp(frame).extract({ left: width - stripWidth, top: 0, width: stripWidth, height: job.height })
+        .flop().resize(right, job.height, { fit: "fill" }).blur(1.2).png().toBuffer();
+      prepared.extend({
+        left, right, top: 0, bottom: 0, background: "#080a0e",
+      }).composite([
+        { input: leftStrip, left: 0, top: 0 },
+        { input: rightStrip, left: left + width, top: 0 },
+      ]);
+    } else {
+      prepared.resize(canvasWidth, canvasHeight, { fit: "contain", background: "#080a0e" });
+    }
+    await prepared.webp({ quality: 90 }).toFile(path.join(output, job.id, `${frameName}.webp`));
   }
 }
 console.log(`Preparadas ${jobs.length} ilustraciones generadas, con dos posiciones cada una.`);

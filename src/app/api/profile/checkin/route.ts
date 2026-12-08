@@ -6,12 +6,14 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { foodRestrictionsFromLabels } from "@/lib/food-restrictions";
 import { restrictionsFromInjuryLabels } from "@/lib/injuries";
+import { priorityOptions, priorityTagsFromLabels } from "@/lib/priorities";
 import { generateInitialPlan, parsePlanningProfile, PlanningAvailabilityError } from "@/features/planning/engine";
 import { adaptationTokenSchema } from "@/features/planning/adaptation-gate";
 import { gymEquipmentPreset, isExerciseEquipment } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
 import { getPlanningExerciseCatalog } from "@/lib/exercise-catalog";
 import { continuityOptions, experienceOptions, techniqueOptions } from "@/lib/training-experience";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const checkinSchema = z.object({
   goal: z.string().min(1),
@@ -24,6 +26,7 @@ const checkinSchema = z.object({
   trainingEquipment: z.array(z.string().refine(isExerciseEquipment, "Material desconocido")).nullable().optional(),
   foodRestrictions: z.array(z.string()).default([]),
   injuries: z.array(z.string()),
+  priorities: z.array(z.enum(priorityOptions)).max(2).optional(),
   selfReport: z.enum(["bien", "actualizar"]),
   mode: z.enum(["workout", "nutrition", "general"]).default("general"),
   confirm: z.boolean().default(false),
@@ -47,6 +50,10 @@ export async function POST(request: Request) {
 
   const parsed = checkinSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Revisa los datos de la revisión, incluido el material disponible." }, { status: 400 });
+  if (parsed.data.mode !== "workout") {
+    const denied = await requirePremiumApi(authData.user.id);
+    if (denied) return denied;
+  }
 
   const supabase = createAdminClient();
   const userId = authData.user.id;
@@ -63,6 +70,10 @@ export async function POST(request: Request) {
     const updateNutrition = parsed.data.mode !== "workout";
     const nextRestrictions = updateWorkout ? restrictionsFromInjuryLabels(parsed.data.injuries) : currentRestrictions;
     const nextFoodRestrictions = updateNutrition ? foodRestrictionsFromLabels(parsed.data.foodRestrictions) : currentFoodRestrictions;
+    const currentPriorities = Array.isArray(profile.priorities) && profile.priorities.every((item) => typeof item === "string") ? profile.priorities : null;
+    if (!currentPriorities) return NextResponse.json({ error: "Las prioridades guardadas no son válidas." }, { status: 400 });
+    const nextPriorities = updateWorkout && parsed.data.priorities !== undefined ? priorityTagsFromLabels(parsed.data.priorities) : currentPriorities;
+    const prioritiesChanged = updateWorkout && !sameSet(currentPriorities, nextPriorities);
 
     // Compare against the same fallbacks the check-in page pre-fills, so an unset field doesn't look like a false "change".
     const goalChanged = (profile.primary_goal ?? "") !== parsed.data.goal;
@@ -87,7 +98,7 @@ export async function POST(request: Request) {
     const equipmentChanged = nextEquipment !== null && (currentEquipment === null || !sameSet(currentEquipment, nextEquipment));
     const restrictionsChanged = !sameSet(currentRestrictions, nextRestrictions);
     const foodRestrictionsChanged = !sameSet(currentFoodRestrictions, nextFoodRestrictions);
-    const structuralChange = goalChanged || experienceChanged || continuityChanged || techniqueChanged || daysChanged || durationChanged || placeChanged || equipmentChanged || restrictionsChanged || foodRestrictionsChanged ||
+    const structuralChange = goalChanged || experienceChanged || continuityChanged || techniqueChanged || daysChanged || durationChanged || placeChanged || equipmentChanged || restrictionsChanged || foodRestrictionsChanged || prioritiesChanged ||
       (updateNutrition && profile.nutrition_plan_review_needed) || (updateWorkout && profile.workout_plan_review_needed);
     const changed = [
       goalChanged ? "objetivo" : null,
@@ -100,6 +111,7 @@ export async function POST(request: Request) {
       equipmentChanged ? "material disponible" : null,
       foodRestrictionsChanged ? "alergias/intolerancias alimentarias" : null,
       restrictionsChanged ? "lesiones/molestias" : null,
+      prioritiesChanged ? "prioridades musculares" : null,
     ].filter((value): value is string => Boolean(value));
 
     const recommendation = restrictionsChanged ? "review_health" : "update_plan";
@@ -122,6 +134,7 @@ export async function POST(request: Request) {
       training_equipment: nextEquipment,
       restrictions: nextRestrictions,
       food_restrictions: nextFoodRestrictions,
+      priorities: nextPriorities,
     };
     async function saveProfile(pendingSelected = false) {
       writesStarted = true;
@@ -136,6 +149,7 @@ export async function POST(request: Request) {
         training_equipment: updatedProfile.training_equipment,
         restrictions: updatedProfile.restrictions,
         food_restrictions: updatedProfile.food_restrictions,
+        priorities: updatedProfile.priorities,
         workout_plan_review_needed: updatedProfile.workout_plan_review_needed || (!updateWorkout && goalChanged) || (pendingSelected && updateWorkout),
         nutrition_plan_review_needed: updatedProfile.nutrition_plan_review_needed || (!updateNutrition && goalChanged) || (pendingSelected && updateNutrition),
       }).eq("user_id", userId);
@@ -288,7 +302,7 @@ export async function POST(request: Request) {
     const { error: reviewFlagsError } = await supabase.from("profiles").update({ nutrition_plan_review_needed: updateNutrition ? false : profile.nutrition_plan_review_needed || goalChanged, workout_plan_review_needed: updateWorkout ? false : profile.workout_plan_review_needed || goalChanged }).eq("user_id", userId);
     if (reviewFlagsError) throw reviewFlagsError;
 
-    return NextResponse.json({ action: updateWorkout && updateNutrition ? "regenerated_both" : updateWorkout ? "regenerated_workout" : "regenerated_nutrition", changed, reason, structure: generatedPlan.structure, calories: generatedPlan.calories, adaptations: updateWorkout ? generatedPlan.workoutAdaptations : [] });
+    return NextResponse.json({ action: updateWorkout && updateNutrition ? "regenerated_both" : updateWorkout ? "regenerated_workout" : "regenerated_nutrition", changed, reason, structure: generatedPlan.structure, calories: updateNutrition ? generatedPlan.calories : null, adaptations: updateWorkout ? generatedPlan.workoutAdaptations : [] });
   } catch (error) {
     console.error("Unable to process check-in", error instanceof Error ? error.message : "Unknown error");
     if (writesStarted) return NextResponse.json({ error: "No hemos podido completar la actualización. Puede que algunos cambios se hayan guardado: comprueba tu perfil y tu plan antes de intentarlo de nuevo." }, { status: 500 });

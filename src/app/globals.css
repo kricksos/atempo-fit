@@ -12,6 +12,11 @@
 @source "./preview-acceso";
 @source "./preview-bloqueo-dashboard";
 @source "./preview-progreso-premium";
+@source "./preview-asistente";
+@source "./preview-revision-plan";
+@source "./preview-biblioteca-rutinas";
+@source "./preview-bienestar";
+@source "./preview-estados";
 
 :root {
   --background: #f4f1e9;

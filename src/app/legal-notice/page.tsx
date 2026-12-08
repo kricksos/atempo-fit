@@ -23,7 +23,7 @@ export default function LegalNoticePage() {
     </LegalSection>
     <LegalSection title="5. Enlaces y responsabilidad">
       <p>Los enlaces a terceros pueden estar sujetos a sus propias condiciones y políticas. El titular no controla ni garantiza el contenido, disponibilidad o seguridad de sitios externos.</p>
-      <p>La información de Atempo Fit no sustituye consejo médico, nutricional o deportivo profesional. Consulta el <a className="font-semibold text-[#60703d] underline" href="/health-safety">aviso de salud y seguridad</a>.</p>
+      <p>La información de Atempo Fit no sustituye consejo médico, nutricional o deportivo profesional. Consulta el <a className="font-semibold text-[#08786f] underline" href="/health-safety">aviso de salud y seguridad</a>.</p>
     </LegalSection>
     <LegalSection title="6. Comunicaciones y reclamaciones">
       <LegalList><li>Consultas generales: [EMAIL DE SOPORTE PENDIENTE].</li><li>Privacidad y derechos: [EMAIL LEGAL PENDIENTE].</li><li>Reclamaciones: [DIRECCIÓN O CANAL PENDIENTE].</li></LegalList>

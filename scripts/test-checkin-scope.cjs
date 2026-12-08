@@ -6,12 +6,13 @@ const { continuityOptions, techniqueOptions } = require("../src/lib/training-exp
 
 const initialProfile = {
   user_id: "fixture", primary_goal: "Ganar masa muscular", days_per_week: 3, session_duration_minutes: 60,
-  training_place: "Casa", training_equipment: ["dumbbell"], restrictions: [], food_restrictions: [],
+  training_place: "Casa", training_equipment: ["dumbbell"], restrictions: [], food_restrictions: [], priorities: [],
   workout_plan_review_needed: false, nutrition_plan_review_needed: false,
 };
 let profile;
 let absent;
 let writes;
+let premium = true;
 class Query {
   constructor(table) { this.table = table; this.operation = "read"; }
   select() { return this; }
@@ -40,6 +41,7 @@ Module._load = function(request, parent, isMain) {
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "fixture" } } }) } }) };
   if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({ from: (table) => new Query(table) }) };
   if (request === "@/lib/exercise-catalog") return { getPlanningExerciseCatalog: async () => [] };
+  if (request === "@/lib/premium-access-server") return { requirePremiumApi: async () => premium ? null : Response.json({ error: "Premium" }, { status: 403 }) };
   if (request === "@/features/planning/adaptation-gate") return { adaptationGate: () => null, adaptationTokenSchema: z.string().optional() };
   if (request === "@/features/planning/engine") return {
     PlanningAvailabilityError: class PlanningAvailabilityError extends Error {},
@@ -80,6 +82,16 @@ function wrote(table) { return writes.some((write) => write.table === table); }
 function lastProfileWrite() { return writes.filter((write) => write.table === "profiles").at(-1).values; }
 
 async function main() {
+  reset();
+  premium = false;
+  for (const mode of ["nutrition", "general"]) {
+    const response = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...base, mode }) }));
+    assert.equal(response.status, 403);
+    assert.equal(writes.length, 0);
+  }
+  const freeWorkout = await submit({ mode: "workout", selfReport: "bien", confirm: false });
+  assert.equal(freeWorkout.action, "recommendation");
+  premium = true;
   reset({ nutrition_plan_review_needed: true });
   let result = await submit({ mode: "workout", selfReport: "bien", foodRestrictions: ["Gluten"], confirm: false });
   assert.equal(result.structuralChange, false);
@@ -107,6 +119,19 @@ async function main() {
   assert.equal(lastProfileWrite().training_technique, techniqueOptions[0]);
   assert.equal(lastProfileWrite().workout_plan_review_needed, true);
 
+  reset();
+  result = await submit({ mode: "workout", selfReport: "bien", priorities: ["Pecho", "Bíceps"] });
+  assert.ok(result.changed.includes("prioridades musculares"));
+  assert.deepEqual(lastProfileWrite().priorities, ["pecho", "biceps"]);
+  assert.equal(lastProfileWrite().workout_plan_review_needed, true);
+  reset({ priorities: ["piernas"] });
+  await submit({ mode: "nutrition", priorities: ["Pecho"] });
+  assert.deepEqual(writes.find((write) => write.table === "profiles" && "priorities" in write.values).values.priorities, ["piernas"]);
+  reset();
+  const tooMany = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...base, priorities: ["Pecho", "Bíceps", "Piernas"] }) }));
+  assert.equal(tooMany.status, 400);
+  assert.equal(writes.length, 0);
+
   reset({ experience: "Entre 1 y 3 años", training_continuity: continuityOptions[1], training_technique: techniqueOptions[1] });
   await submit({ mode: "nutrition", experience: "Más de 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0] });
   assert.equal(writes.find((write) => write.table === "profiles").values.experience, "Entre 1 y 3 años");
@@ -120,6 +145,15 @@ async function main() {
   assert.equal(writes.length, 0);
   const stale = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, trainingTechnique: techniqueOptions[1], confirm: true, proposalToken: proposal.proposalToken }) }));
   assert.equal(stale.status, 409);
+  assert.equal(writes.length, 0);
+
+  reset();
+  const priorityPayload = { ...base, mode: "workout", confirm: false, priorities: ["Pecho"] };
+  const priorityPreview = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify(priorityPayload) }));
+  const priorityProposal = await priorityPreview.json();
+  assert.equal(writes.length, 0);
+  const stalePriority = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...priorityPayload, priorities: ["Piernas"], confirm: true, proposalToken: priorityProposal.proposalToken }) }));
+  assert.equal(stalePriority.status, 409);
   assert.equal(writes.length, 0);
 
   reset();

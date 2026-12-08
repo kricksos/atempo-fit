@@ -21,8 +21,9 @@ export function normalizeSubscriptionStatus(value: string | null | undefined): S
   throw new Error(`Estado de suscripción desconocido: ${value}`);
 }
 
-export function hasPaidAccess(plan: SubscriptionPlan, status: SubscriptionStatus, renewsAt: string | null, now: number) {
-  return plan !== "free" && (status === "active" || (status === "cancelled" && renewsAt !== null && new Date(renewsAt).getTime() > now));
+export function hasPaidAccess(plan: SubscriptionPlan, status: SubscriptionStatus, renewsAt: string | null, now: number, autoRenew?: boolean) {
+  const untilPeriodEnd = renewsAt !== null && new Date(renewsAt).getTime() > now;
+  return plan !== "free" && ((status === "active" && (autoRenew !== false || renewsAt === null || untilPeriodEnd)) || (status === "cancelled" && untilPeriodEnd));
 }
 
 export function subscriptionLabel(plan: SubscriptionPlan) {

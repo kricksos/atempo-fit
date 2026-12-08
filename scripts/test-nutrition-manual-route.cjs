@@ -57,6 +57,7 @@ const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "user" } } }) } }) };
   if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({ from: (table) => new Query(table) }) };
+  if (request === "@/lib/premium-access-server") return { requirePremiumApi: async () => null };
   return originalLoad.call(this, request, parent, isMain);
 };
 const { POST } = require("../src/app/api/plans/nutrition/manual/route.ts");

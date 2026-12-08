@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const slots = ["breakfast", "mid_morning", "lunch", "afternoon_snack", "dinner"] as const;
 const requestSchema = z.object({ slots: z.array(z.enum(slots)) });
@@ -19,6 +20,8 @@ export async function PATCH(request: Request) {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(auth.user.id);
+  if (denied) return denied;
 
   const parsed = requestSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid meal slots." }, { status: 400 });

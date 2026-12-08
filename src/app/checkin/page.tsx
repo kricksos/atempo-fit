@@ -1,14 +1,20 @@
 import { NavigationLink } from "@/components/navigation-control";
 import Link from "next/link";
+import { ArrowRight, ClipboardList, Dumbbell, LockKeyhole, Utensils } from "lucide-react";
 
 import { CheckinWizard } from "@/components/checkin-wizard";
 import { AppHeader } from "@/components/app-header";
+import { SecondaryState } from "@/components/secondary-state";
+import { questionnaireFocus } from "@/components/questionnaire-workspace";
 import { foodRestrictionLabelsFromRestrictions } from "@/lib/food-restrictions";
 import { injuryLabelsFromRestrictions } from "@/lib/injuries";
+import { priorityLabelsFromTags } from "@/lib/priorities";
 import { isExerciseEquipment } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { getPremiumAccess } from "@/lib/premium-access-server";
+import { redirect } from "next/navigation";
 
 type CheckinPageProps = {
   searchParams: Promise<{ mode?: string }>;
@@ -20,13 +26,15 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
 
-  if (!auth.user) return <main className="grid min-h-screen place-items-center bg-[#f4f1e9] text-center text-[#18231f]"><div><h1 className="text-3xl font-semibold">Necesitas iniciar sesión</h1><Link href="/login" className="mt-6 inline-flex rounded-full bg-[#18231f] px-5 py-3 text-sm font-semibold text-white">Ir al acceso</Link></div></main>;
+  if (!auth.user) return <SecondaryState kind="session" />;
+  const premiumAccess = await getPremiumAccess(auth.user.id);
+  if (!premiumAccess && (checkinMode === "nutrition" || checkinMode === "general")) redirect("/dashboard?tab=nutrition");
 
   const db = createAdminClient();
-  const { data: profile, error: profileError } = await db.from("profiles").select("name, primary_goal, experience, training_continuity, training_technique, days_per_week, session_duration_minutes, training_place, training_equipment, restrictions, food_restrictions").eq("user_id", auth.user.id).maybeSingle();
+  const { data: profile, error: profileError } = await db.from("profiles").select("name, primary_goal, experience, training_continuity, training_technique, days_per_week, session_duration_minutes, training_place, training_equipment, restrictions, food_restrictions, priorities").eq("user_id", auth.user.id).maybeSingle();
   if (profileError) throw profileError;
 
-  if (!profile) return <main className="grid min-h-screen place-items-center bg-[#f4f1e9] text-center text-[#18231f]"><div><h1 className="text-3xl font-semibold">Completa primero tu perfil inicial</h1><NavigationLink href="/dashboard" kind="dashboard" className="mt-6">Volver al panel</NavigationLink></div></main>;
+  if (!profile) return <SecondaryState kind="profile" />;
   if (profile.training_equipment !== null && (!Array.isArray(profile.training_equipment) || !profile.training_equipment.every((item) => typeof item === "string" && isExerciseEquipment(item)))) {
     throw new Error("El material guardado en el perfil no es válido.");
   }
@@ -34,23 +42,24 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
   const accountName = profile.name ?? (typeof auth.user.user_metadata?.name === "string" ? auth.user.user_metadata.name : "Mi cuenta");
   if (!checkinMode) {
     const choices = [
-      { mode: "workout", title: "Solo entrenamiento", description: "Actualiza tu rutina, disponibilidad y material sin cambiar tu dieta." },
-      { mode: "nutrition", title: "Solo alimentación", description: "Actualiza tu dieta y restricciones alimentarias sin cambiar tu rutina." },
-      { mode: "general", title: "Entrenamiento y alimentación", description: "Revisa y actualiza ambos planes a la vez." },
+      { mode: "workout", title: "Solo entrenamiento", description: "Actualiza tu rutina, disponibilidad y material sin cambiar tu dieta.", icon: Dumbbell },
+      { mode: "nutrition", title: "Solo alimentación", description: "Actualiza tu dieta y restricciones alimentarias sin cambiar tu rutina.", icon: Utensils },
+      { mode: "general", title: "Entrenamiento y alimentación", description: "Revisa y actualiza ambos planes a la vez.", icon: ClipboardList },
     ];
-    return <main className="app-canvas min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8"><div className="mx-auto max-w-5xl">
-      <AppHeader email={auth.user.email ?? ""} name={accountName} />
-      <NavigationLink href="/dashboard" kind="dashboard" className="mt-8">Volver al panel</NavigationLink>
-      <section className="mx-auto mt-10 max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#819078]">Actualización de tu plan</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">¿Qué quieres revisar?</h1>
-        <p className="mt-3 leading-7 text-[#68736b]">Elige qué parte quieres actualizar. La otra conservará su versión actual.</p>
-        <div className="mt-7 grid gap-3 sm:grid-cols-3">
-          {choices.map((choice) => <Link key={choice.mode} href={`/checkin?mode=${choice.mode}`} className="rounded-2xl border border-[#d3dbcf] bg-white p-5 transition hover:border-[#72873f] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#72873f]">
-            <h2 className="font-semibold">{choice.title}</h2><p className="mt-2 text-sm leading-6 text-[#68736b]">{choice.description}</p><span className="mt-4 block text-sm font-semibold text-[#72873f]">Continuar →</span>
+    return <main className="min-h-screen bg-[#f4f6f8] px-4 py-4 text-[#172f3b] sm:px-7 sm:py-7"><div className="mx-auto max-w-5xl">
+      <AppHeader email={auth.user.email ?? ""} name={accountName} variant="dashboard" />
+      <NavigationLink href="/dashboard" kind="dashboard" className="mt-6 border-[#dce7e6] text-[#526e75] hover:bg-[#f1f8f6]">Volver al panel</NavigationLink>
+      <section className="py-8">
+        <p className="text-xs font-bold uppercase tracking-[0.15em] text-[#08786f]">Actualización de tu plan</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-[-0.05em] sm:text-4xl">¿Qué quieres revisar?</h1>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-[#647b82]">Elige qué parte quieres actualizar. La otra conservará su versión actual.</p>
+        <div className="mt-6 grid gap-3 md:grid-cols-3">
+          {choices.map((choice) => <Link key={choice.mode} href={!premiumAccess && choice.mode !== "workout" ? "/dashboard?tab=nutrition" : `/checkin?mode=${choice.mode}`} className={`flex min-h-52 flex-col rounded-[1.5rem] border border-[#e1e9eb] bg-white p-5 hover:border-[#9dc9bf] ${questionnaireFocus}`}>
+            <span className="flex items-center justify-between gap-2"><span className="grid size-11 place-items-center rounded-xl bg-[#e7f6f3] text-[#08786f]"><choice.icon size={20} aria-hidden="true" /></span>{!premiumAccess && choice.mode !== "workout" && <span className="inline-flex items-center gap-1 rounded-full bg-[#f1ecff] px-3 py-1 text-xs font-semibold text-[#6a52a3]"><LockKeyhole size={13} aria-hidden="true" /> Premium</span>}</span>
+            <h2 className="mt-4 font-semibold">{choice.title}{!premiumAccess && choice.mode !== "workout" ? " · Premium" : ""}</h2><p className="mt-2 text-sm leading-6 text-[#647b82]">{choice.description}</p><span className="mt-auto flex items-center gap-2 pt-4 text-sm font-semibold text-[#08786f]">{!premiumAccess && choice.mode !== "workout" ? "Ver Premium" : "Continuar"} <ArrowRight size={16} aria-hidden="true" /></span>
           </Link>)}
         </div>
-        <p className="mt-5 text-sm leading-6 text-[#68736b]">Si cambias tu objetivo, puede que la parte que no actualices también necesite una revisión.</p>
+        <p className="mt-5 text-sm leading-6 text-[#647b82]">Si cambias tu objetivo, puede que la parte que no actualices también necesite una revisión.</p>
       </section>
     </div></main>;
   }
@@ -69,6 +78,7 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
       initialTrainingEquipment={profile.training_equipment}
       initialInjuries={injuryLabelsFromRestrictions(profile.restrictions)}
       initialFoodRestrictions={foodRestrictionLabelsFromRestrictions(profile.food_restrictions)}
+      initialPriorities={priorityLabelsFromTags(profile.priorities)}
       mode={checkinMode}
       email={auth.user.email ?? ""}
       name={accountName}

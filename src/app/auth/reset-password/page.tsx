@@ -1,12 +1,12 @@
 "use client";
 
-import { NavigationLink } from "@/components/navigation-control";
-import { ArrowRight, CheckCircle2, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useState } from "react";
 
 import { createClient } from "@/lib/supabase/client";
+import { AccessLayout, AccessPasswordField, accessPrimary, accessTextLink } from "@/components/access-layout";
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
@@ -45,60 +45,32 @@ function ResetPasswordForm() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-3xl items-center justify-center">
-        <div className="w-full max-w-xl rounded-[2rem] border border-[#d3dbcf] bg-[#f8f7f1] p-6 shadow-[0_24px_70px_rgba(50,65,49,0.09)] sm:p-8">
-          <div className="inline-flex rounded-full bg-[#e7f5b4] p-3 text-[#2f4a16]">
-            <ShieldCheck size={20} />
-          </div>
-          <h1 className="mt-6 text-3xl font-semibold tracking-[-0.05em]">Nueva contraseña</h1>
-          <p className="mt-3 text-base leading-7 text-[#68736b]">Crea una contraseña segura para volver a entrar en Atempo Fit.</p>
-
-          {passwordUpdated ? <section className="mt-7 rounded-2xl border border-[#d3dbcf] bg-white/70 p-5"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 shrink-0 text-[#72873f]" size={20} /><div><p className="font-semibold text-[#18231f]">Contraseña actualizada</p><p className="mt-2 text-sm leading-6 text-[#68736b]">Tu contraseña se ha cambiado correctamente. Ya puedes iniciar sesión con ella.</p></div></div><Link href="/login" className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#18231f] px-6 py-3.5 text-sm font-semibold text-[#f6f4ed]">Ir al login <ArrowRight size={17} /></Link></section> : <form onSubmit={handleSubmit} className="mt-7 space-y-4">
-            <label className="block text-sm font-medium">
-              Nueva contraseña
-              <input
-                required
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="mt-2 w-full rounded-xl border border-[#cfd7c8] bg-white/60 px-4 py-3 outline-none focus:border-[#72873f]"
-                placeholder="Mínimo 8 caracteres"
-              />
-            </label>
-
-            <label className="block text-sm font-medium">
-              Repetir contraseña
-              <input
-                required
-                type="password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                className="mt-2 w-full rounded-xl border border-[#cfd7c8] bg-white/60 px-4 py-3 outline-none focus:border-[#72873f]"
-              />
-            </label>
-
-            {status ? <p className="text-sm font-medium text-[#60703d]">{status}</p> : null}
-
-            <button type="submit" disabled={isSubmitting} className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#18231f] px-6 py-3.5 text-sm font-semibold text-[#f6f4ed] disabled:opacity-50">
-              {isSubmitting ? <LoaderCircle size={17} className="animate-spin" /> : <>Guardar contraseña <ArrowRight size={17} /></>}
-            </button>
-          </form>}
-
-          {searchParams.get("code") ? null : <p className="mt-5 text-sm text-[#68736b]">Este enlace se usa para recuperar la contraseña. Si acabas de recibirlo, puedes continuar con el cambio.</p>}
-
-          <div className="mt-6 text-center text-sm text-[#68736b]">
-            <NavigationLink href="/login" kind="back">Volver al login</NavigationLink>
-          </div>
-        </div>
-      </div>
-    </main>
+    <AccessLayout eyebrow="Recupera tu acceso" title="Una nueva contraseña." description="Vuelve a entrar en tu espacio y continúa a tu ritmo.">
+      {passwordUpdated ? <section aria-live="polite">
+        <span className="grid size-12 place-items-center rounded-2xl bg-[#e7f6f3] text-[#08786f]"><CheckCircle2 size={21} aria-hidden="true" /></span>
+        <h2 className="mt-5 text-2xl font-semibold tracking-tight">Contraseña actualizada</h2>
+        <p className="mt-3 text-sm leading-6 text-[#647b82]">Tu contraseña se ha cambiado correctamente. Ya puedes iniciar sesión con ella.</p>
+        <Link href="/login" className={`mt-6 ${accessPrimary}`}>Ir al inicio de sesión <ArrowRight size={17} aria-hidden="true" /></Link>
+      </section> : <>
+        <span className="grid size-12 place-items-center rounded-2xl bg-[#e7f6f3] text-[#08786f]"><ShieldCheck size={21} aria-hidden="true" /></span>
+        <h2 className="mt-5 text-2xl font-semibold tracking-tight">Nueva contraseña</h2>
+        <p className="mt-2 text-sm leading-6 text-[#71858c]">Introduce una contraseña de al menos 8 caracteres y repítela para confirmarla.</p>
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <AccessPasswordField id="new-password" label="Nueva contraseña" value={password} onChange={setPassword} newPassword />
+          <AccessPasswordField id="confirm-password" label="Confirmación de contraseña" value={confirmPassword} onChange={setConfirmPassword} newPassword />
+          {status && <p role="status" className="rounded-xl border border-[#d6e8e3] bg-[#f1f8f6] px-4 py-3 text-sm leading-6 text-[#315d5a]">{status}</p>}
+          <button type="submit" disabled={isSubmitting} className={accessPrimary}>{isSubmitting ? <LoaderCircle size={17} className="animate-spin" /> : <>Guardar contraseña <ArrowRight size={17} aria-hidden="true" /></>}</button>
+        </form>
+        {!searchParams.get("code") && <p className="mt-5 text-sm text-[#647b82]">Este enlace se usa para recuperar la contraseña. Si acabas de recibirlo, puedes continuar con el cambio.</p>}
+        <div className="mt-5 text-center text-sm text-[#647b82]"><Link href="/login" className={`inline-flex items-center gap-2 ${accessTextLink}`}><ArrowLeft size={16} aria-hidden="true" /> Volver al inicio de sesión</Link></div>
+      </>}
+    </AccessLayout>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-[#f4f1e9]" />}>
+    <Suspense fallback={<main className="min-h-screen bg-[#f4f6f8]" />}>
       <ResetPasswordForm />
     </Suspense>
   );

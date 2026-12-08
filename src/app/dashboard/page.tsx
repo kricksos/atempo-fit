@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { AppHeader } from "@/components/app-header";
 import { AssistantChat } from "@/components/assistant-chat";
 import { DashboardTabs } from "@/components/dashboard-tabs";
@@ -11,7 +9,9 @@ import { ProgressCheckinForm, type ProgressCheckinSummary, type ProgressMeasurem
 import { ProgressPanel } from "@/components/progress-panel";
 import { ProgressReviewBanner } from "@/components/progress-review-banner";
 import { ProgressSummaryCard } from "@/components/progress-summary-card";
+import { SecondaryState } from "@/components/secondary-state";
 import { ProgressWorkspace } from "@/components/progress-workspace";
+import { PremiumLock } from "@/components/premium-lock";
 import { TrainingDaysPanel } from "@/components/training-days-panel";
 import { estimateStrengthSeconds } from "@/features/planning/workout-planner";
 import { nutritionProgress } from "@/features/planning/nutrition-compliance";
@@ -32,7 +32,11 @@ import { injuryLabelsFromRestrictions } from "@/lib/injuries";
 import { muscleGroupLabels, normalizeSummaryMuscle } from "@/lib/exercise-muscles";
 import { getExerciseDisplayName } from "@/lib/illustration-media";
 import { loadMeasurements } from "@/lib/progress-measurements-server";
-import { trackAnalyticsEvent } from "@/lib/analytics";
+import { loadGoalHistory } from "@/lib/goal-history-server";
+import { completedWeekRanges, type AnalysisWeek } from "@/lib/progress-analysis";
+import { profileHasPremium } from "@/lib/premium-access-server";
+import { getCurrentPremiumGift } from "@/lib/premium-gifts-server";
+import { dashboardUsageEnabled } from "@/lib/dashboard-usage-server";
 import { hasStrengthPerformance } from "@/lib/workout-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -90,34 +94,27 @@ function variantFor(value: string) {
 export default async function DashboardPage() {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
-  if (!auth.user)
-    return (
-      <main className="grid min-h-screen place-items-center bg-[#f4f1e9] text-center text-[#18231f]">
-        <div>
-          <h1 className="text-3xl font-semibold">Necesitas iniciar sesión</h1>
-          <Link
-            href="/login"
-            className="mt-6 inline-flex rounded-full bg-[#18231f] px-5 py-3 text-sm font-semibold text-white"
-          >
-            Ir al acceso
-          </Link>
-        </div>
-      </main>
-    );
-  void trackAnalyticsEvent(auth.user.id, "dashboard_viewed");
+  if (!auth.user) return <SecondaryState kind="session" />;
   const db = createAdminClient();
+  const { data: analyticsConsent, error: analyticsConsentError } = await db.from("user_consents").select("accepted")
+    .eq("user_id", auth.user.id).eq("consent_type", "analytics")
+    .order("accepted_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+  if (analyticsConsentError) console.error("Unable to check dashboard analytics consent", analyticsConsentError.message);
+  const hasAnalyticsConsent = !analyticsConsentError && analyticsConsent?.accepted === true;
   const now = new Date();
   const [
     { data: profile, error: profileError },
-    { data: activePlan },
-    { data: nutrition },
+    { data: activePlan, error: activePlanError },
+    { data: nutrition, error: nutritionError },
     measurements,
+    goalHistory,
     { data: checkinRows, error: checkinsError },
+    premiumGift,
   ] = await Promise.all([
     db
       .from("profiles")
       .select(
-        "primary_goal, experience, training_place, current_weight_kg, target_weight_kg, created_at, food_restrictions, restrictions, diet_preference, meals_out_slots, nutrition_plan_review_needed, workout_plan_review_needed",
+        "primary_goal, experience, training_place, days_per_week, current_weight_kg, target_weight_kg, created_at, food_restrictions, restrictions, diet_preference, meals_out_slots, nutrition_plan_review_needed, workout_plan_review_needed, subscription_plan, subscription_status, subscription_renews_at, subscription_auto_renew",
       )
       .eq("user_id", auth.user.id)
       .maybeSingle(),
@@ -134,15 +131,20 @@ export default async function DashboardPage() {
       .eq("active", true)
       .maybeSingle(),
     loadMeasurements(db, auth.user.id),
+    loadGoalHistory(db, auth.user.id),
     db
       .from("progress_checkins")
       .select("checked_in_at, energy_score, sleep_score, stress_score, soreness_score, training_adherence, nutrition_adherence, pain_present, pain_area, pain_severity, notes")
       .eq("user_id", auth.user.id)
       .order("checked_in_at", { ascending: false })
       .limit(30),
+    getCurrentPremiumGift(auth.user.id),
   ]);
   if (profileError) throw profileError;
+  if (activePlanError) throw activePlanError;
+  if (nutritionError) throw nutritionError;
   if (checkinsError) throw checkinsError;
+  const premiumAccess = profileHasPremium(profile, now.getTime(), premiumGift);
   const checkins = (checkinRows ?? []) as ProgressCheckinSummary[];
   const latestCheckin = checkins[0] ?? null;
   const cardioPlan = cardioRecommendations(
@@ -155,18 +157,19 @@ export default async function DashboardPage() {
     .select("session_key, workout_day_id, modality, duration_minutes, intensity, enabled")
     .eq("user_id", auth.user.id);
   if (cardioPreferencesError) throw cardioPreferencesError;
-  const plan =
-    activePlan ??
-    (
-      await db
+  let plan = activePlan;
+  if (!plan) {
+    const fallback = await db
         .from("workout_plans")
         .select("id, name")
         .eq("user_id", auth.user.id)
         .is("hidden_at", null)
         .order("updated_at", { ascending: false })
         .limit(1)
-        .maybeSingle()
-    ).data;
+        .maybeSingle();
+    if (fallback.error) throw fallback.error;
+    plan = fallback.data;
+  }
   let days: Day[] = [];
   let completedCount = 0;
   let completedToday = false;
@@ -178,27 +181,30 @@ export default async function DashboardPage() {
       .eq("workout_plan_id", plan.id)
       .eq("active", true)
       .maybeSingle();
-    const version =
-      activeVersion.data ??
-      (
-        await db
+    if (activeVersion.error) throw activeVersion.error;
+    let version = activeVersion.data;
+    if (!version) {
+      const fallback = await db
           .from("workout_plan_versions")
           .select("id, profile_snapshot")
           .eq("workout_plan_id", plan.id)
           .order("created_at", { ascending: false })
           .limit(1)
-          .maybeSingle()
-      ).data;
+          .maybeSingle();
+      if (fallback.error) throw fallback.error;
+      version = fallback.data;
+    }
     if (version) {
       planProfileSnapshot =
         version.profile_snapshot && typeof version.profile_snapshot === "object"
           ? (version.profile_snapshot as Record<string, unknown>)
           : null;
-      const { data: savedDays } = await db
+      const { data: savedDays, error: savedDaysError } = await db
         .from("workout_days")
         .select("id, name")
         .eq("workout_plan_version_id", version.id)
         .order("order_number");
+      if (savedDaysError) throw savedDaysError;
       const cardioSchedule = resolveCardioByWorkoutDay(
         cardioPlan,
         (savedDays ?? []).map((day) => day.id),
@@ -238,13 +244,14 @@ export default async function DashboardPage() {
             : undefined,
         };
       });
-      const { data: sessions } = await db
+      const { data: sessions, error: sessionsError } = await db
         .from("workout_sessions")
         .select("completed_at")
         .eq("user_id", auth.user.id)
         .eq("completed", true)
         .in("workout_day_id", ids)
         .order("completed_at", { ascending: false });
+      if (sessionsError) throw sessionsError;
       // El ciclo avanza por sesiones completadas, no por semana natural.
       completedCount = sessions?.length ?? 0;
       completedToday =
@@ -265,7 +272,7 @@ export default async function DashboardPage() {
   let todayMealIds: string[] = [];
   let completedDates: string[] = [];
   if (nutrition) {
-    const { data: version } = await db
+    const { data: version, error: versionError } = await db
       .from("nutrition_plan_versions")
       .select(
         "id, calories, protein_grams, carbs_grams, fats_grams, meal_count",
@@ -273,9 +280,10 @@ export default async function DashboardPage() {
       .eq("nutrition_plan_id", nutrition.id)
       .eq("active", true)
       .maybeSingle();
+    if (versionError) throw versionError;
     nutritionVersion = version;
     if (version) {
-      const [{ data: foods }, { data: savedMeals }] = await Promise.all([
+      const [{ data: foods, error: foodsError }, { data: savedMeals, error: mealsError }] = await Promise.all([
         db.from("foods_catalog").select("id, name"),
         db
           .from("nutrition_meals")
@@ -283,6 +291,8 @@ export default async function DashboardPage() {
           .eq("nutrition_plan_version_id", version.id)
           .order("meal_order"),
       ]);
+      if (foodsError) throw foodsError;
+      if (mealsError) throw mealsError;
       const foodMap = Object.fromEntries(
         (foods ?? []).map((food) => [food.id, food.name]),
       );
@@ -290,19 +300,21 @@ export default async function DashboardPage() {
         (foods ?? []).map((food) => [food.name, food.id]),
       );
       const mealIds = savedMeals?.map((meal) => meal.id) ?? [];
-      const { data: savedItems } = await db
+      const { data: savedItems, error: itemsError } = await db
         .from("nutrition_meal_items")
         .select("id, meal_id, food_id, quantity_grams, role, alternative_group")
         .in("meal_id", mealIds);
+      if (itemsError) throw itemsError;
       const items = (savedItems ?? []) as Item[];
       const itemIds = items.map((item) => item.id);
-      const { data: selections } = itemIds.length
+      const { data: selections, error: selectionsError } = itemIds.length
         ? await db
             .from("nutrition_item_selections")
             .select("meal_item_id, selected_food_id, quantity_grams")
             .eq("user_id", auth.user.id)
             .in("meal_item_id", itemIds)
-        : { data: [] };
+        : { data: [], error: null };
+      if (selectionsError) throw selectionsError;
       const selectionByItemId = new Map(
         (selections ?? []).map((selection) => [
           selection.meal_item_id,
@@ -331,10 +343,11 @@ export default async function DashboardPage() {
             };
           }),
       }));
-      const { data: completions } = await db
+      const { data: completions, error: completionsError } = await db
         .from("nutrition_meal_completions")
         .select("meal_id, completed_on")
         .eq("user_id", auth.user.id);
+      if (completionsError) throw completionsError;
       const today = new Date().toISOString().slice(0, 10);
       ({ todayMealIds, completedDates } = nutritionProgress(completions ?? [], mealIds, today));
     }
@@ -545,11 +558,12 @@ export default async function DashboardPage() {
           86400000,
       )
     : null;
-  const { count: workoutSessionsCount } = await db
+  const { count: workoutSessionsCount, error: workoutSessionsCountError } = await db
     .from("workout_sessions")
     .select("id", { count: "exact", head: true })
     .eq("user_id", auth.user.id)
     .eq("completed", true);
+  if (workoutSessionsCountError) throw workoutSessionsCountError;
   const activityDates = unifiedActivityDates([
     ...(loggedSessions ?? []).map((session) => [(session.completed_at ?? "").slice(0, 10)]),
     (measurements ?? []).map((entry) => entry.measured_at),
@@ -573,21 +587,22 @@ export default async function DashboardPage() {
   const notices = [
     scheduled && !completedToday ? { id: `workout-${scheduled.id}`, title: "Tu siguiente paso", message: `Hoy toca ${nameFor(scheduled.name)}. Completa la sesión para mantener tu ritmo.`, href: `/workout/${scheduled.id}`, actionLabel: "Comenzar sesión" } : null,
     !weeklyProgress.current.completed ? { id: `weekly-${weeklyProgress.current.weekStart}-${weeklyProgress.current.activeDays}`, title: "Tu objetivo semanal", message: `Llevas ${weeklyProgress.current.activeDays} de ${weeklyProgress.current.targetDays} días activos esta semana.`, href: "/dashboard", actionLabel: "Ver progreso" } : { id: `weekly-complete-${weeklyProgress.current.weekStart}`, title: "Objetivo semanal conseguido", message: "Has completado tu objetivo de actividad de esta semana. +100 XP.", href: "/achievements", actionLabel: "Ver progreso" },
-    daysSinceLastMeasurement === null || daysSinceLastMeasurement >= 14 ? { id: `measurement-${daysSinceLastMeasurement ?? "none"}`, title: "Tu evolución te espera", message: daysSinceLastMeasurement === null ? "Aún no has registrado tu peso." : `Han pasado ${daysSinceLastMeasurement} días desde tu último registro.`, href: "/dashboard?tab=progress", actionLabel: "Actualizar progreso" } : null,
-    profile?.nutrition_plan_review_needed || profile?.workout_plan_review_needed ? { id: "plan-review", title: "Tu plan necesita una revisión", message: "Tus datos han cambiado y podemos adaptar tu rutina o tu dieta.", href: "/checkin", actionLabel: "Revisar mi plan" } : null,
+    premiumAccess && (daysSinceLastMeasurement === null || daysSinceLastMeasurement >= 14) ? { id: `measurement-${daysSinceLastMeasurement ?? "none"}`, title: "Tu evolución te espera", message: daysSinceLastMeasurement === null ? "Aún no has registrado tu peso." : `Han pasado ${daysSinceLastMeasurement} días desde tu último registro.`, href: "/dashboard?tab=progress", actionLabel: "Actualizar progreso" } : null,
+    (premiumAccess && profile?.nutrition_plan_review_needed) || profile?.workout_plan_review_needed ? { id: "plan-review", title: "Tu plan necesita una revisión", message: premiumAccess ? "Tus datos han cambiado y podemos adaptar tu rutina o tu dieta." : "Tus datos han cambiado y podemos adaptar tu rutina.", href: "/checkin", actionLabel: "Revisar mi plan" } : null,
   ].filter((notice): notice is NonNullable<typeof notice> => Boolean(notice));
-  const planReviewPending = Boolean(profile?.nutrition_plan_review_needed || profile?.workout_plan_review_needed || (daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 14));
-  const planReviewIsStale = !profile?.nutrition_plan_review_needed && !profile?.workout_plan_review_needed && daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 14;
-  const planReviewMessage = profile?.nutrition_plan_review_needed && profile?.workout_plan_review_needed
+  const nutritionReviewNeeded = premiumAccess && Boolean(profile?.nutrition_plan_review_needed);
+  const planReviewPending = Boolean(nutritionReviewNeeded || profile?.workout_plan_review_needed || (premiumAccess && daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 14));
+  const planReviewIsStale = premiumAccess && !nutritionReviewNeeded && !profile?.workout_plan_review_needed && daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 14;
+  const planReviewMessage = nutritionReviewNeeded && profile?.workout_plan_review_needed
     ? "Tus intolerancias y lesiones han cambiado. Revísalas antes de empezar la siguiente sesión."
-    : profile?.nutrition_plan_review_needed
+    : nutritionReviewNeeded
       ? "Tus intolerancias o alergias han cambiado. Revisa tu dieta antes de continuar."
       : profile?.workout_plan_review_needed
         ? "Tus lesiones o molestias han cambiado. Revisa tu rutina antes de continuar."
         : planReviewIsStale
           ? `Han pasado ${daysSinceLastMeasurement} días desde tu último registro. Actualiza tu evolución para seguir ajustando el plan con datos recientes.`
           : undefined;
-  const planReviewHref = planReviewIsStale ? "/dashboard?tab=progress" : profile?.nutrition_plan_review_needed && !profile?.workout_plan_review_needed ? "/checkin?mode=nutrition" : profile?.workout_plan_review_needed && !profile?.nutrition_plan_review_needed ? "/checkin?mode=workout" : "/checkin";
+  const planReviewHref = planReviewIsStale ? "/dashboard?tab=progress" : nutritionReviewNeeded && !profile?.workout_plan_review_needed ? "/checkin?mode=nutrition" : profile?.workout_plan_review_needed && !nutritionReviewNeeded ? "/checkin?mode=workout" : "/checkin";
   const planReviewAction = planReviewIsStale ? "Actualizar evolución" : "Revisar mi plan";
   const nextStepProps = {
     completedToday,
@@ -603,8 +618,8 @@ export default async function DashboardPage() {
       <WeeklyActivityCard {...weeklyProgress.current} currentStreak={currentStreak} />
     </div>
     <div className="mt-4 grid gap-4 md:grid-cols-2">
-      {nutritionVersion ? <NutritionSummaryCard calories={nutritionVersion.calories} proteinGrams={nutritionVersion.protein_grams} carbsGrams={nutritionVersion.carbs_grams} fatsGrams={nutritionVersion.fats_grams} mealIds={meals.map((meal) => meal.id)} todayCompletedMealIds={todayMealIds} completedDates={completedDates} /> : <section className="rounded-[1.75rem] border border-[#d8e6e3] bg-white p-6 sm:p-7"><p className="text-sm text-[#526e69]">Nutrición diaria</p><h2 className="mt-2 text-2xl font-semibold">Pendiente</h2></section>}
-      <ProgressSummaryCard currentWeightKg={latestMeasurement?.weightKg ?? null} startingWeightKg={firstMeasurement?.weightKg ?? null} targetWeightKg={displayedTargetWeightKg} weightDeltaKg={sortedMeasurements.length > 1 ? weightDelta : null} daysSinceLastMeasurement={daysSinceLastMeasurement} primaryGoal={displayedPrimaryGoal} />
+      {premiumAccess ? nutritionVersion ? <NutritionSummaryCard calories={nutritionVersion.calories} proteinGrams={nutritionVersion.protein_grams} carbsGrams={nutritionVersion.carbs_grams} fatsGrams={nutritionVersion.fats_grams} mealIds={meals.map((meal) => meal.id)} todayCompletedMealIds={todayMealIds} completedDates={completedDates} /> : <section className="rounded-[1.75rem] border border-[#d8e6e3] bg-white p-6 sm:p-7"><p className="text-sm text-[#526e69]">Nutrición diaria</p><h2 className="mt-2 text-2xl font-semibold">Pendiente</h2></section> : <PremiumLock section="nutricion" />}
+      {premiumAccess ? <ProgressSummaryCard currentWeightKg={latestMeasurement?.weightKg ?? null} startingWeightKg={firstMeasurement?.weightKg ?? null} targetWeightKg={displayedTargetWeightKg} weightDeltaKg={sortedMeasurements.length > 1 ? weightDelta : null} daysSinceLastMeasurement={daysSinceLastMeasurement} primaryGoal={displayedPrimaryGoal} /> : <PremiumLock section="progreso" />}
     </div>
   </>;
   const training = (
@@ -654,9 +669,30 @@ export default async function DashboardPage() {
     activeInjuries: injuryLabelsFromRestrictions(profile?.restrictions).filter((value) => value !== "Ninguna"),
     activeFoodRestrictions: foodRestrictionLabelsFromRestrictions(profile?.food_restrictions).filter((value) => value !== "Ninguna"),
   };
+  let analysisWeeks: AnalysisWeek[] | null = null;
+  if (premiumAccess) {
+    const ranges = completedWeekRanges(now.toISOString().slice(0, 10));
+    const results = await Promise.all(ranges.map((range) => db.from("workout_sessions")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", auth.user.id).eq("completed", true)
+      .gte("completed_at", `${range.start}T00:00:00.000Z`)
+      .lt("completed_at", `${range.end}T00:00:00.000Z`)));
+    const weeks = results.flatMap((result, index) => result.error || result.count === null ? [] : [{ ...ranges[index], sessions: result.count }]);
+    if (weeks.length !== ranges.length) {
+      console.error("No se pudieron cargar las sesiones del análisis", results.map((result) => result.error?.message));
+    } else {
+      analysisWeeks = weeks;
+    }
+  }
   const progress = <ProgressWorkspace
     entries={measurementEntries}
     checkins={checkins}
+    asOf={now.toISOString().slice(0, 10)}
+    primaryGoal={profile?.primary_goal ?? ""}
+    targetWeightKg={profile?.target_weight_kg ?? null}
+    goalHistory={goalHistory}
+    analysisWeeks={analysisWeeks}
+    plannedDays={profile?.days_per_week ?? null}
     measurementForm={<ProgressCheckinForm {...progressFormProps} mode="measurements" />}
     wellnessForm={<ProgressCheckinForm {...progressFormProps} mode="wellness" />}
     analysis={<><ProgressReviewBanner /><ProgressPanel key={displayedTargetWeightKg ?? "no-target"} entries={measurementEntries} targetWeightKg={displayedTargetWeightKg} primaryGoal={displayedPrimaryGoal} daysSinceLastMeasurement={daysSinceLastMeasurement} /></>}
@@ -677,6 +713,9 @@ export default async function DashboardPage() {
             <p className="mt-2 text-sm leading-6 text-[#667d88]">Todo lo que necesitas para seguir avanzando, en un solo lugar.</p></div>
             <span className="rounded-full border border-[#e0e7eb] bg-white px-4 py-2 text-xs font-semibold text-[#536e7a]">Tu semana, de un vistazo</span></div>
           <DashboardTabs
+            premiumAccess={premiumAccess}
+            analyticsConsent={hasAnalyticsConsent}
+            trackUsage={hasAnalyticsConsent && dashboardUsageEnabled()}
             overview={overview}
             trainingStep={<NextStepPanel {...nextStepProps} compact />}
             reviewNotice={planReviewPending ? <PlanReviewNotice message={planReviewMessage} href={planReviewHref} action={planReviewAction} /> : null}
@@ -686,8 +725,8 @@ export default async function DashboardPage() {
                 {showWorkoutProgressAnalysis && <WorkoutHistoryPanel exerciseProgress={exerciseProgress} />}
               </>
             }
-            nutrition={nutritionView}
-            progress={progress}
+            nutrition={premiumAccess ? nutritionView : <PremiumLock section="nutricion" />}
+            progress={premiumAccess ? progress : <PremiumLock section="progreso" />}
           />
         </section>
       </div>

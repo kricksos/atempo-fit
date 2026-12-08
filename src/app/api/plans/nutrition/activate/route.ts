@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const requestSchema = z.object({ versionId: z.string().uuid() });
 
@@ -10,6 +11,8 @@ export async function POST(request: Request) {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(auth.user.id);
+  if (denied) return denied;
 
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid nutrition version." }, { status: 400 });

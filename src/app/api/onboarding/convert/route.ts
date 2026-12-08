@@ -7,13 +7,14 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { restrictionsFromInjuryLabels } from "@/lib/injuries";
 import { foodRestrictionsFromLabels } from "@/lib/food-restrictions";
-import { priorityTagsFromLabels } from "@/lib/priorities";
+import { priorityOptions, priorityTagsFromLabels } from "@/lib/priorities";
 import { equipmentForOnboarding } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
 import { continuityOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
 
 const convertSchema = z.object({
   sessionToken: z.string().min(32).optional(),
+  resumeConversion: z.boolean().optional(),
 });
 
 type OnboardingAnswer = {
@@ -54,6 +55,15 @@ function stringValues(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item !== "Ninguna") : [];
 }
 
+function onboardingConsentId(userId: string, type: string) {
+  // Stable UUIDs let simultaneous retries insert each initial consent only once.
+  const bytes = createHash("sha256").update(`atempo-onboarding-consent:${userId}:${type}`).digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x80;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export async function POST(request: Request) {
   const parsedBody = convertSchema.safeParse(await request.json());
 
@@ -73,19 +83,57 @@ export async function POST(request: Request) {
 
   try {
     const supabase = createAdminClient();
-    const { data: existingProfile, error: existingProfileError } = await supabase.from("profiles").select("user_id").eq("user_id", authData.user.id).maybeSingle();
+    const userId = authData.user.id;
+    const { data: existingProfile, error: existingProfileError } = await supabase.from("profiles").select("user_id, current_weight_kg, workout_planning_mode").eq("user_id", userId).maybeSingle();
     if (existingProfileError) return NextResponse.json({ error: "Unable to check existing profile." }, { status: 500 });
-    if (existingProfile) return NextResponse.json({ converted: false, profileExists: true });
+
+    const { data: pendingSession, error: pendingError } = await supabase
+      .from("onboarding_sessions")
+      .select("id, status, expires_at, auth_user_id, converted_user_id")
+      .eq("status", "completed")
+      .eq("converted_user_id", userId)
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (pendingError) return NextResponse.json({ error: "Unable to check pending onboarding." }, { status: 500 });
+
+    if (existingProfile && !pendingSession) {
+      if (sessionToken || parsedBody.data.resumeConversion) {
+        const convertedQuery = supabase
+          .from("onboarding_sessions")
+          .select("id")
+          .eq("status", "converted")
+          .eq("converted_user_id", userId)
+          .gt("expires_at", new Date().toISOString());
+        const { data: convertedSession, error: convertedError } = sessionToken
+          ? await convertedQuery.eq("session_token_hash", createHash("sha256").update(sessionToken).digest("hex")).maybeSingle()
+          : await convertedQuery.order("started_at", { ascending: false }).limit(1).maybeSingle();
+        if (convertedError) return NextResponse.json({ error: "Unable to check completed onboarding." }, { status: 500 });
+        if (convertedSession) {
+          const { data: plan, error: planError } = await supabase.from("workout_plans").select("id").eq("user_id", userId).limit(1).maybeSingle();
+          if (planError) return NextResponse.json({ error: "Unable to check initial plan." }, { status: 500 });
+          if (!plan) {
+            const response = NextResponse.json({ converted: true, planningMode: existingProfile.workout_planning_mode });
+            response.cookies.delete("momentum_onboarding_token");
+            return response;
+          }
+        }
+      }
+      return NextResponse.json({ converted: false, profileExists: true });
+    }
 
     const sessionQuery = supabase
       .from("onboarding_sessions")
-      .select("id, status, expires_at, auth_user_id")
+      .select("id, status, expires_at, auth_user_id, converted_user_id")
       .eq("status", "completed");
-    const { data: session, error: sessionError } = sessionToken
-      ? await sessionQuery.eq("session_token_hash", createHash("sha256").update(sessionToken).digest("hex")).maybeSingle()
-      : await sessionQuery.eq("auth_user_id", authData.user.id).order("started_at", { ascending: false }).limit(1).maybeSingle();
+    const { data: session, error: sessionError } = pendingSession
+      ? { data: pendingSession, error: null }
+      : sessionToken
+        ? await sessionQuery.eq("session_token_hash", createHash("sha256").update(sessionToken).digest("hex")).maybeSingle()
+        : await sessionQuery.eq("auth_user_id", userId).order("started_at", { ascending: false }).limit(1).maybeSingle();
 
-    if (sessionError || !session || (session.auth_user_id && session.auth_user_id !== authData.user.id) || new Date(session.expires_at) <= new Date()) {
+    if (sessionError) return NextResponse.json({ error: "Unable to read onboarding session." }, { status: 500 });
+    if (!session || (session.auth_user_id && session.auth_user_id !== userId) || (session.converted_user_id && session.converted_user_id !== userId) || (!pendingSession && new Date(session.expires_at) <= new Date())) {
       return NextResponse.json({ error: "Onboarding session is invalid or expired." }, { status: sessionToken ? 401 : 409 });
     }
 
@@ -104,6 +152,8 @@ export async function POST(request: Request) {
     const continuity = z.enum([...continuityOptions, undisclosedTrainingAnswer]).optional().safeParse(trainingContinuity);
     const technique = z.enum([...techniqueOptions, undisclosedTrainingAnswer]).optional().safeParse(trainingTechnique);
     if (!continuity.success || !technique.success) return NextResponse.json({ error: "Revisa tu continuidad y experiencia técnica." }, { status: 400 });
+    const priorities = z.union([z.tuple([z.literal("Ninguna")]), z.array(z.enum([...priorityOptions, "Brazos"])).max(2)]).optional().safeParse(values.get("priorities"));
+    if (!priorities.success) return NextResponse.json({ error: "Selecciona como máximo dos prioridades válidas." }, { status: 400 });
     const trainingPlace = normalizeTrainingPlace(values.get("training_place"));
     if (!trainingPlace) return NextResponse.json({ error: "Indica dónde entrenas." }, { status: 400 });
     let trainingEquipment;
@@ -138,7 +188,7 @@ export async function POST(request: Request) {
       workout_planning_mode: textValue(values.get("workout_planning_mode")) === "Manual" ? "manual" : "auto",
       restrictions: restrictionsFromInjuryLabels(values.get("injuries")),
       food_restrictions: foodRestrictionsFromLabels(values.get("food_restrictions")),
-      priorities: priorityTagsFromLabels(values.get("priorities")),
+      priorities: priorityTagsFromLabels(priorities.data),
       disliked_foods: stringValues(values.get("disliked_foods")),
       preferred_meal_styles: stringValues(values.get("preferred_meal_styles")),
       meals_out_slots: [],
@@ -148,46 +198,85 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The onboarding profile is incomplete." }, { status: 400 });
     }
 
-    const { error: consentsError } = await supabase.from("user_consents").insert([
-      { user_id: authData.user.id, consent_type: "privacy_policy", accepted: true, document_version: textValue(authData.user.user_metadata?.consent_version) || "1.0", language: textValue(authData.user.user_metadata?.consent_language) || "es" },
-      { user_id: authData.user.id, consent_type: "terms_conditions", accepted: true, document_version: textValue(authData.user.user_metadata?.consent_version) || "1.0", language: textValue(authData.user.user_metadata?.consent_language) || "es" },
-    ]);
-    if (consentsError) return NextResponse.json({ error: "Unable to save required consents." }, { status: 500 });
-
-    const { error: profileError } = await supabase
-      .from("profiles")
-      .upsert(profile, { onConflict: "user_id" });
-
-    if (profileError) {
-      console.error("Unable to create profile", {
-        code: profileError.code,
-        message: profileError.message,
-        details: profileError.details,
-        hint: profileError.hint,
-      });
-      return NextResponse.json({ error: "Unable to create profile." }, { status: 500 });
+    if (!session.converted_user_id) {
+      const { data: claimed, error: claimError } = await supabase
+        .from("onboarding_sessions")
+        .update({ converted_user_id: userId })
+        .eq("id", session.id)
+        .eq("status", "completed")
+        .is("converted_user_id", null)
+        .or(`auth_user_id.is.null,auth_user_id.eq.${userId}`)
+        .select("id")
+        .maybeSingle();
+      if (claimError) return NextResponse.json({ error: "Unable to start onboarding conversion." }, { status: 500 });
+      if (!claimed) return NextResponse.json({ error: "Onboarding conversion is already in progress. Please retry." }, { status: 409 });
     }
 
-    const { data: existingMeasurement } = await supabase
+    const { data: existingConsents, error: consentsReadError } = await supabase.from("user_consents")
+      .select("consent_type, accepted")
+      .eq("user_id", userId)
+      .in("consent_type", ["privacy_policy", "terms_conditions"])
+      .order("accepted_at", { ascending: false });
+    if (consentsReadError) return NextResponse.json({ error: "Unable to read required consents." }, { status: 500 });
+    const consentTypes = ["privacy_policy", "terms_conditions"] as const;
+    if (consentTypes.some((type) => existingConsents?.find((consent) => consent.consent_type === type)?.accepted === false)) {
+      return NextResponse.json({ error: "Required consent has been withdrawn." }, { status: 409 });
+    }
+    const missingConsents = consentTypes.filter((type) => !existingConsents?.some((consent) => consent.consent_type === type));
+    if (missingConsents.length) {
+      const { error: consentsError } = await supabase.from("user_consents").upsert(missingConsents.map((type) => ({
+        id: onboardingConsentId(userId, type),
+        user_id: userId, consent_type: type, accepted: true,
+        document_version: textValue(authData.user.user_metadata?.consent_version) || "1.0",
+        language: textValue(authData.user.user_metadata?.consent_language) || "es",
+      })), { onConflict: "id", ignoreDuplicates: true });
+      if (consentsError) return NextResponse.json({ error: "Unable to save required consents." }, { status: 500 });
+    }
+
+    if (!existingProfile) {
+      const { error: profileError } = await supabase.from("profiles").insert(profile);
+
+      if (profileError) {
+        console.error("Unable to create profile", {
+          code: profileError.code,
+          message: profileError.message,
+          details: profileError.details,
+          hint: profileError.hint,
+        });
+        return NextResponse.json({ error: "Unable to create profile." }, { status: 500 });
+      }
+    }
+
+    const { data: existingMeasurement, error: measurementReadError } = await supabase
       .from("body_measurements")
       .select("id")
-      .eq("user_id", authData.user.id)
+      .eq("user_id", userId)
       .limit(1)
       .maybeSingle();
+    if (measurementReadError) return NextResponse.json({ error: "Unable to read initial measurement." }, { status: 500 });
     if (!existingMeasurement) {
-      const { error: measurementError } = await supabase.from("body_measurements").insert({ user_id: authData.user.id, weight_kg: profile.current_weight_kg });
+      const { error: measurementError } = await supabase.from("body_measurements").upsert(
+        { user_id: userId, weight_kg: existingProfile?.current_weight_kg ?? profile.current_weight_kg },
+        { onConflict: "user_id,measured_at", ignoreDuplicates: true },
+      );
       if (measurementError) return NextResponse.json({ error: "Unable to save initial measurement." }, { status: 500 });
     }
 
-    await supabase
+    const { data: completedSession, error: completionError } = await supabase
       .from("onboarding_sessions")
-      .update({ status: "converted", converted_user_id: authData.user.id })
-      .eq("id", session.id);
+      .update({ status: "converted" })
+      .eq("id", session.id)
+      .eq("converted_user_id", userId)
+      .in("status", ["completed", "converted"])
+      .select("id")
+      .maybeSingle();
+    if (completionError || !completedSession) return NextResponse.json({ error: "Unable to complete onboarding conversion." }, { status: 500 });
 
-    const response = NextResponse.json({ converted: true, planningMode: profile.workout_planning_mode });
+    const response = NextResponse.json({ converted: true, planningMode: existingProfile?.workout_planning_mode ?? profile.workout_planning_mode });
     response.cookies.delete("momentum_onboarding_token");
     return response;
-  } catch {
-    return NextResponse.json({ error: "Supabase server credentials are not configured." }, { status: 503 });
+  } catch (error) {
+    console.error("Unable to convert onboarding", error);
+    return NextResponse.json({ error: "Unable to complete onboarding conversion." }, { status: 503 });
   }
 }

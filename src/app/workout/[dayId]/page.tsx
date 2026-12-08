@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { WorkoutPlayerRebuilt } from "@/components/workout-player-rebuilt";
-import { NavigationLink } from "@/components/navigation-control";
+import { SecondaryState } from "@/components/secondary-state";
 import { cardioRecommendations, resolveCardioByWorkoutDay } from "@/features/planning/cardio";
 import { getExerciseDisplayName, getExerciseIllustration } from "@/lib/illustration-media";
 import { getExerciseMedia } from "@/lib/local-exercise-media";
@@ -37,7 +37,7 @@ export default async function WorkoutDayPage({ params }: Props) {
 
   const { data: workoutExercises, error: exercisesError } = await client.from("workout_exercises").select("exercise_id, sets, repetitions, rest_seconds, order_number").eq("workout_day_id", day.id).order("order_number");
   if (exercisesError) throw exercisesError;
-  if (!workoutExercises?.length) return <main className="grid min-h-screen place-items-center bg-[#f4f1e9] px-6 text-[#18231f]"><div className="max-w-lg text-center"><h1 className="text-3xl font-semibold">Este entrenamiento no tiene ejercicios.</h1><p className="mt-4 text-[#68736b]">Revisa tu rutina antes de comenzar.</p><NavigationLink href="/dashboard" kind="dashboard" className="mt-6">Volver al dashboard</NavigationLink></div></main>;
+  if (!workoutExercises?.length) return <SecondaryState kind="workout" />;
   const exerciseIds = workoutExercises?.map((exercise) => exercise.exercise_id) ?? [];
   const { data: catalog, error: catalogError } = exerciseIds.length > 0 ? await client.from("exercises").select("id, name").in("id", exerciseIds) : { data: [], error: null };
   if (catalogError) throw catalogError;

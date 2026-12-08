@@ -14,6 +14,8 @@ export default function CookiesPage() {
     <LegalSection title="3. Analítica no esencial">
       <p>No activaremos analítica no esencial ni tecnologías de publicidad antes de obtener una acción afirmativa del usuario. Rechazarla no impedirá usar las funciones principales.</p>
       <p>La preferencia puede modificarse desde la cuenta. La versión, estado y fecha del consentimiento se registran para poder demostrar la elección.</p>
+      <p>Si se activa la medición propia del dashboard, se usará un identificador temporal por apertura para contar el tiempo visible de sus apartados. La medición está asociada a la cuenta y no necesita guardar ese identificador en una cookie.</p>
+      <p>Si se activa la medición de sesiones web, se guarda en el almacenamiento de sesión de la pestaña un identificador de sesión, la cuenta y la última hora registrada; se usa únicamente con consentimiento y se elimina al cerrar la pestaña o retirar el consentimiento en ella.</p>
     </LegalSection>
     <LegalSection title="4. Terceros">
       <p>Si incorporamos un proveedor de analítica, publicaremos su identidad, finalidad, duración, datos tratados, posibles transferencias internacionales y la forma de retirar el consentimiento antes de activarlo.</p>

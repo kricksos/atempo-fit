@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 import { generateInitialPlan, parsePlanningProfile } from "@/features/planning/engine";
 
 const requestSchema = z.object({
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
   const authClient = await createClient();
   const { data: authData } = await authClient.auth.getUser();
   if (!authData.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(authData.user.id);
+  if (denied) return denied;
 
   const parsed = requestSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Meal count must be between 3 and 6." }, { status: 400 });

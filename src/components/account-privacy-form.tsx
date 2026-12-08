@@ -25,7 +25,15 @@ export function AccountPrivacyForm({ initialAnalytics, initialHealthData }: { in
     try {
       const response = await fetch("/api/account/consents", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ consentType, accepted }) });
       if (!response.ok) throw new Error("No hemos podido actualizar tus preferencias.");
-      if (consentType === "analytics") setAnalytics(accepted);
+      if (consentType === "analytics") {
+        setAnalytics(accepted);
+        window.dispatchEvent(new Event("atempo-analytics-consent-changed"));
+        if (typeof BroadcastChannel !== "undefined") {
+          const channel = new BroadcastChannel("atempo-analytics-consent-changed");
+          channel.postMessage(null);
+          channel.close();
+        }
+      }
       else setHealthData(accepted);
       setMessage({ text: "Preferencias actualizadas.", error: false });
     } catch (error) { setMessage({ text: error instanceof Error ? error.message : "No hemos podido actualizar tus preferencias.", error: true }); }
@@ -51,7 +59,7 @@ export function AccountPrivacyForm({ initialAnalytics, initialHealthData }: { in
     <section className="rounded-[1.5rem] border border-[#e1e9eb] bg-white p-5 sm:p-6">
       <div className="flex items-start gap-3"><span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#f1eef9] text-[#7550a4]"><ShieldCheck size={20} aria-hidden="true" /></span><div><h2 className="font-semibold">Tus permisos</h2><p className="mt-1 text-sm leading-6 text-[#71858c]">Puedes retirar estos consentimientos cuando quieras. La personalización puede verse limitada si retiras el uso de datos de salud.</p></div></div>
       <div className="mt-4 divide-y divide-[#eaf0f1]">
-        <label className="flex min-h-20 items-center justify-between gap-4 py-4"><span><strong className="block text-sm">Analítica no esencial</strong><span className="mt-1 block text-xs leading-5 text-[#71858c]">Ayuda a mejorar el producto con métricas agregadas.</span></span><input type="checkbox" checked={analytics} disabled={saving} onChange={(event) => updateConsent("analytics", event.target.checked)} className={`size-5 shrink-0 accent-[#08786f] ${focus}`} /></label>
+        <label className="flex min-h-20 items-center justify-between gap-4 py-4"><span><strong className="block text-sm">Analítica no esencial</strong><span className="mt-1 block text-xs leading-5 text-[#71858c]">Ayuda a mejorar el producto con métricas agregadas. Si se activan las mediciones, incluyen el tiempo visible de la web y de los apartados del dashboard, asociados a tu cuenta.</span></span><input type="checkbox" checked={analytics} disabled={saving} onChange={(event) => updateConsent("analytics", event.target.checked)} className={`size-5 shrink-0 accent-[#08786f] ${focus}`} /></label>
         <label className="flex min-h-20 items-center justify-between gap-4 py-4"><span><strong className="block text-sm">Datos de salud</strong><span className="mt-1 block text-xs leading-5 text-[#71858c]">Permite adaptar recomendaciones a lesiones y restricciones.</span></span><input type="checkbox" checked={healthData} disabled={saving} onChange={(event) => updateConsent("health_data", event.target.checked)} className={`size-5 shrink-0 accent-[#08786f] ${focus}`} /></label>
       </div>{message && <p role={message.error ? "alert" : "status"} className={`text-sm ${message.error ? "text-[#a64e3c]" : "text-[#08786f]"}`}>{message.text}</p>}
     </section>

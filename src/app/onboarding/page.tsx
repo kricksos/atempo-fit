@@ -1,15 +1,16 @@
 "use client";
 
-import { NavigationButton } from "@/components/navigation-control";
-import { ArrowRight, Check, LoaderCircle, Sparkles } from "lucide-react";
+import { ArrowRight, LoaderCircle, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { foodRestrictionOptions } from "@/lib/food-restrictions";
 import { EquipmentSelector } from "@/components/equipment-selector";
+import { QuestionnaireOption, QuestionnaireShell, QuestionnaireStep, questionnaireFocus } from "@/components/questionnaire-workspace";
 import { homeEquipmentOptions } from "@/lib/exercise-equipment";
 import { injuryOptions } from "@/lib/injuries";
+import { priorityOptions, togglePrioritySelection } from "@/lib/priorities";
 import { trainingPlaces } from "@/lib/training-place";
 import { continuityOptions, experienceOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
 
@@ -28,6 +29,7 @@ const questions = [
   { key: "training_place", title: "¿Dónde entrenas habitualmente?", description: "Si entrenas en casa, después podrás indicar tu material.", type: "single_select", options: trainingPlaces.map((place) => place.value) },
   { key: "training_equipment", title: "¿Qué material tienes en casa?", description: "Marca el material básico del que dispones o elige «Sin material».", type: "multi_select", options: ["Sin material", ...homeEquipmentOptions.map((option) => option.label)] },
   { key: "workout_planning_mode", title: "¿Cómo quieres empezar tu rutina?", description: "Puedes dejar que Atempo Fit la prepare por ti o crearla a tu manera desde tu dashboard.", type: "single_select", options: ["Automática", "Manual"] },
+  { key: "priorities", title: "¿Qué zonas te gustaría priorizar?", description: "Puedes elegir hasta dos o continuar sin preferencias. También trabajaremos el resto del cuerpo.", type: "multi_select", options: ["Ninguna", ...priorityOptions] },
   { key: "daily_activity", title: "¿Cómo es tu actividad diaria?", description: "Esto ayuda a entender mejor tu ritmo de vida.", type: "single_select", options: ["Trabajo sentado", "Algo activo", "Activo", "Trabajo físico exigente"] },
   { key: "sleep", title: "¿Cuántas horas duermes normalmente?", description: "El descanso también forma parte del progreso.", type: "single_select", options: ["Menos de 5", "5 - 6", "6 - 7", "7 - 8", "Más de 8"] },
   { key: "diet", title: "¿Cómo definirías tu alimentación?", description: "No hay una respuesta correcta: buscamos que el plan sea realista.", type: "single_select", options: ["Omnívoro", "Vegetariano", "Vegano", "Otra"] },
@@ -37,7 +39,9 @@ const questions = [
   { key: "motivation", title: "¿Por qué quieres conseguir este objetivo?", description: "Esta respuesta nos ayudará a acompañarte de una forma más personal.", type: "text", placeholder: "Quiero sentirme..." },
 ] as const;
 
-const optionalQuestionKeys = new Set(["target_weight"]);
+const optionalQuestionKeys = new Set(["target_weight", "priorities"]);
+const startingQuestions = new Set(["goal", "sex", "age", "height", "weight", "target_weight"]);
+const trainingQuestions = new Set(["experience", "training_continuity", "training_technique", "days_per_week", "session_duration", "training_place", "training_equipment", "workout_planning_mode", "priorities"]);
 
 const optionDescriptions: Record<string, Record<string, string>> = {
   goal: {
@@ -69,11 +73,14 @@ export default function OnboardingPage() {
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profileConverted, setProfileConverted] = useState(false);
+  const [sessionCompleted, setSessionCompleted] = useState(false);
 
   const visibleQuestions = questions.filter((item) => item.key !== "training_equipment" || answers.training_place !== "Gimnasio");
   const question = visibleQuestions[currentIndex];
   const currentAnswer = answers[question.key];
   const progress = Math.round(((currentIndex + 1) / visibleQuestions.length) * 100);
+  const hasCurrentAnswer = Array.isArray(currentAnswer) ? currentAnswer.length > 0 : currentAnswer !== undefined && currentAnswer !== "";
+  const category = startingQuestions.has(question.key) ? "Tu punto de partida" : trainingQuestions.has(question.key) ? "Tu entrenamiento" : "Tu día a día";
 
   useEffect(() => {
     const storedToken = window.sessionStorage.getItem("momentum_onboarding_token");
@@ -100,7 +107,14 @@ export default function OnboardingPage() {
 
   function selectAnswer(value: Answer) {
     if (question.type === "multi_select") {
+      setError(null);
       const selected = Array.isArray(currentAnswer) ? currentAnswer : [];
+      if (question.key === "priorities") {
+        const next = togglePrioritySelection(selected, String(value));
+        if (!next) { setError("Puedes elegir hasta dos zonas prioritarias."); return; }
+        setAnswers((previous) => ({ ...previous, [question.key]: next }));
+        return;
+      }
       if (value === "Ninguna" || value === "Sin material") {
         setAnswers((previous) => ({ ...previous, [question.key]: [String(value)] }));
         return;
@@ -121,21 +135,25 @@ export default function OnboardingPage() {
   async function completeOnboarding() {
     if (!sessionToken) return;
 
-    const response = await fetch("/api/onboarding/complete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionToken }),
-    });
+    if (!sessionCompleted) {
+      const response = await fetch("/api/onboarding/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionToken }),
+      });
 
-    if (!response.ok) throw new Error("No hemos podido completar tu perfil.");
+      if (!response.ok) throw new Error("No hemos podido completar tu perfil. Comprueba tu conexión e inténtalo de nuevo.");
+      setSessionCompleted(true);
+    }
     const conversionResponse = await fetch("/api/onboarding/convert", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sessionToken }),
     });
 
-    const conversion = (await conversionResponse.json()) as { converted?: boolean; planningMode?: "auto" | "manual"; error?: string };
-    if (!conversionResponse.ok) throw new Error(conversion.error ?? "No hemos podido guardar tu perfil.");
+    const conversion = (await conversionResponse.json()) as { converted?: boolean; planningMode?: "auto" | "manual" };
+    if (!conversionResponse.ok) throw new Error("No hemos podido terminar de guardar tu perfil. Comprueba tu conexión e inténtalo de nuevo.");
+    if (typeof conversion.converted !== "boolean") throw new Error("No hemos podido confirmar que tu perfil esté completo. Inténtalo de nuevo.");
 
     if (conversion.converted) {
       setProfileConverted(true);
@@ -156,7 +174,7 @@ export default function OnboardingPage() {
     if (!hasAnswer && !optionalQuestionKeys.has(question.key)) return;
     if (!sessionToken) return;
 
-    if (!hasAnswer) {
+    if (!hasAnswer && question.key !== "priorities") {
       setCurrentIndex((index) => Math.min(index + 1, visibleQuestions.length - 1));
       return;
     }
@@ -168,14 +186,22 @@ export default function OnboardingPage() {
       return fetch("/api/onboarding/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionToken: token, questionKey: question.key, answerValue: currentAnswer ?? null, answerType: question.type }),
+        body: JSON.stringify({ sessionToken: token, questionKey: question.key, answerValue: currentAnswer ?? (question.key === "priorities" ? [] : null), answerType: question.type }),
       });
     }
 
     try {
+      if (sessionCompleted) {
+        await completeOnboarding();
+        return;
+      }
       let response = await saveAnswer(sessionToken);
 
       if (response.status === 401) {
+        if (currentIndex === visibleQuestions.length - 1) {
+          await completeOnboarding();
+          return;
+        }
         const newSessionResponse = await fetch("/api/onboarding/session", { method: "POST" });
         if (!newSessionResponse.ok) throw new Error("No hemos podido reiniciar tu sesión.");
         const newSession = await newSessionResponse.json() as { sessionToken: string };
@@ -192,13 +218,13 @@ export default function OnboardingPage() {
         setCurrentIndex((index) => Math.min(index + 1, visibleQuestions.length - 1));
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "No hemos podido guardar esta respuesta. Comprueba tu conexión e inténtalo de nuevo.");
+      setError(caught instanceof Error && !(caught instanceof TypeError) ? caught.message : "No hemos podido guardar tu progreso. Comprueba tu conexión e inténtalo de nuevo.");
     } finally {
       setIsSaving(false);
     }
   }
 
-  if (isLoading) return <main className="grid min-h-screen place-items-center bg-[#f4f1e9] text-[#18231f]"><LoaderCircle className="animate-spin" /></main>;
+  if (isLoading) return <main className="grid min-h-screen place-items-center bg-[#f4f6f8] text-[#173b44]"><LoaderCircle className="animate-spin" aria-label="Cargando" /></main>;
 
   if (isComplete) {
     const summary: Array<[string, Answer | undefined]> = [
@@ -220,23 +246,21 @@ export default function OnboardingPage() {
   }
 
   return (
-    <main className="app-canvas min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-3xl flex-col">
-        <header className="flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3" aria-label="Volver a Atempo Fit"><span className="grid size-10 place-items-center rounded-xl bg-[#18231f] text-[#d7f36b]"><Sparkles size={18} /></span><span className="font-semibold">Atempo Fit</span></Link>
-          <span className="text-sm text-[#68736b]">Paso {currentIndex + 1} de {visibleQuestions.length}</span>
-        </header>
-        <div className="mt-8 h-1.5 overflow-hidden rounded-full bg-[#dfe4d8]"><div className="h-full rounded-full bg-[#72873f] transition-all duration-300" style={{ width: `${progress}%` }} /></div>
-        <section className="flex flex-1 flex-col justify-center py-12">
-          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-[#819078]">{progress}% completado</p>
-          <h1 className="mt-5 max-w-2xl text-4xl font-semibold leading-tight tracking-[-0.06em] sm:text-6xl">{question.title}</h1>
-          <p className="mt-5 max-w-xl text-lg leading-8 text-[#68736b]">{question.description}</p>
-          {question.type === "text" ? <textarea value={typeof currentAnswer === "string" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value)} placeholder={question.placeholder} className="mt-10 min-h-36 w-full max-w-xl resize-none rounded-2xl border border-[#cfd7c8] bg-[#f8f7f1] p-5 text-lg outline-none transition focus:border-[#72873f]" /> : question.type === "number" ? <div className="mt-10 flex max-w-sm items-center gap-3 border-b-2 border-[#aeb9a2] pb-3"><input autoFocus type="number" value={typeof currentAnswer === "number" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value ? Number(event.target.value) : "")} className="w-full bg-transparent text-4xl font-semibold outline-none" placeholder="0" /><span className="text-[#68736b]">{question.unit}</span></div> : question.key === "training_equipment" ? <EquipmentSelector selected={Array.isArray(currentAnswer) ? currentAnswer : []} onSelect={selectAnswer} /> : <div className="mt-10 grid max-w-2xl gap-3 sm:grid-cols-2">{question.options?.map((option) => { const selected = Array.isArray(currentAnswer) ? currentAnswer.includes(option) : currentAnswer === option; const optionDescription = optionDescriptions[question.key]?.[option]; return <button type="button" key={option} onClick={() => selectAnswer(option)} className={`flex min-h-16 items-center justify-between gap-4 rounded-2xl border px-5 py-4 text-left transition ${selected ? "border-[#72873f] bg-[#e7f5b4]" : "border-[#d3dbcf] bg-[#f8f7f1] hover:border-[#9aaa89]"}`}><span><span className="block font-medium">{option}</span>{optionDescription ? <span className="mt-1 block text-sm leading-5 text-[#68736b]">{optionDescription}</span> : null}</span>{selected && <Check size={19} className="shrink-0 text-[#60703d]" />}</button>; })}</div>}
-          {error && <p className="mt-6 text-sm font-medium text-[#a64e3c]">{error}</p>}
-          {error && profileConverted && <Link href="/checkin?mode=workout" className="mt-4 font-semibold underline">Revisar el material de entrenamiento</Link>}
-        </section>
-        <footer className="flex items-center justify-between border-t border-[#d9ddd3] pt-5"><NavigationButton type="button" disabled={currentIndex === 0 || isSaving || profileConverted} onClick={() => setCurrentIndex((index) => Math.max(index - 1, 0))} kind="back">Anterior</NavigationButton><button type="button" disabled={isSaving || !sessionToken || profileConverted} onClick={goNext} className="inline-flex items-center gap-2 rounded-full bg-[#18231f] px-6 py-3 text-sm font-semibold text-[#f6f4ed] disabled:cursor-not-allowed disabled:opacity-40">{isSaving ? <LoaderCircle size={17} className="animate-spin" /> : <>Siguiente <ArrowRight size={17} /></>}</button></footer>
-      </div>
-    </main>
+    <QuestionnaireShell badge={`Paso ${currentIndex + 1} de ${visibleQuestions.length}`}>
+      <QuestionnaireStep
+        category={category}
+        title={question.title}
+        description={question.description}
+        progress={progress}
+        onBack={() => setCurrentIndex((index) => Math.max(index - 1, 0))}
+        onNext={goNext}
+        backDisabled={currentIndex === 0 || isSaving || profileConverted || sessionCompleted}
+        nextDisabled={isSaving || !sessionToken || profileConverted || (!hasCurrentAnswer && !optionalQuestionKeys.has(question.key))}
+        saving={isSaving}
+        status={error && <div role="alert" className="mt-6 text-sm font-medium text-[#a64e3c]"><p>{error}</p>{profileConverted && <Link href="/checkin?mode=workout" className="mt-4 inline-block font-semibold underline">Revisar el material de entrenamiento</Link>}</div>}
+      >
+        {question.type === "text" ? <textarea aria-label={question.title} value={typeof currentAnswer === "string" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value)} placeholder={question.placeholder} className={`mt-6 min-h-36 w-full resize-none rounded-2xl border border-[#dce6e8] bg-white p-4 text-sm outline-none focus:border-[#08786f] ${questionnaireFocus}`} /> : question.type === "number" ? <div className="mt-6 max-w-xs"><label htmlFor="questionnaire-number" className="text-sm font-semibold">{question.title} {optionalQuestionKeys.has(question.key) && <span className="font-normal text-[#71858c]">(opcional)</span>}</label><div className="mt-2 flex items-center rounded-xl border border-[#dce6e8] bg-white pr-4 focus-within:border-[#08786f]"><input id="questionnaire-number" autoFocus type="number" value={typeof currentAnswer === "number" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value ? Number(event.target.value) : "")} className={`min-h-12 w-full rounded-xl bg-transparent px-4 text-sm outline-none ${questionnaireFocus}`} placeholder="0" /><span className="text-sm text-[#71858c]">{question.unit}</span></div>{optionalQuestionKeys.has(question.key) && <p className="mt-2 text-xs leading-5 text-[#71858c]">Puedes continuar sin responder.</p>}</div> : question.key === "training_equipment" ? <EquipmentSelector selected={Array.isArray(currentAnswer) ? currentAnswer : []} onSelect={selectAnswer} variant="questionnaire" /> : <div className="mt-6 grid gap-2 sm:grid-cols-2">{question.options?.map((option) => <QuestionnaireOption key={option} label={option} selected={Array.isArray(currentAnswer) ? currentAnswer.includes(option) : currentAnswer === option} onSelect={() => selectAnswer(option)} description={optionDescriptions[question.key]?.[option]} />)}</div>}
+      </QuestionnaireStep>
+    </QuestionnaireShell>
   );
 }

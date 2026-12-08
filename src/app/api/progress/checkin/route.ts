@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const checkinSchema = z.object({
   energyScore: z.number().int().min(1).max(5),
@@ -28,6 +29,8 @@ export async function POST(request: Request) {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(auth.user.id);
+  if (denied) return denied;
 
   const parsed = checkinSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Revisa las respuestas del check-in." }, { status: 400 });

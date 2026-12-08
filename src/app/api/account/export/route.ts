@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { loadGoalHistory } from "@/lib/goal-history-server";
 
 export async function GET() {
   const authClient = await createClient();
@@ -15,7 +16,9 @@ export async function GET() {
     user,
     profile,
     goals,
+    goalHistory,
     measurements,
+    progressCheckins,
     consents,
     workoutPlans,
     workoutSessions,
@@ -28,14 +31,16 @@ export async function GET() {
     db.from("users").select("id, email, created_at, updated_at").eq("id", userId).maybeSingle(),
     db.from("profiles").select("*").eq("user_id", userId).maybeSingle(),
     db.from("goals").select("*").eq("user_id", userId).order("created_at"),
+    loadGoalHistory(db, userId),
     db.from("body_measurements").select("*").eq("user_id", userId).order("measured_at", { ascending: false }),
+    db.from("progress_checkins").select("*").eq("user_id", userId).order("checked_in_at", { ascending: false }),
     db.from("user_consents").select("*").eq("user_id", userId).order("accepted_at", { ascending: false }),
     db.from("workout_plans").select("*, workout_plan_versions(*, workout_days(*, workout_exercises(*, exercises(*))) )").eq("user_id", userId).order("created_at"),
     db.from("workout_sessions").select("*, exercise_logs(*)").eq("user_id", userId).order("started_at", { ascending: false }),
     db.from("nutrition_plans").select("*, nutrition_plan_versions(*, nutrition_meals(*, nutrition_meal_items(*)))").eq("user_id", userId).order("created_at"),
     db.from("activity_events").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
     db.from("analytics_events").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
-    db.from("cardio_preferences").select("*").eq("user_id", userId).order("created_at"),
+    db.from("cardio_preferences").select("*").eq("user_id", userId).order("updated_at"),
     db.from("cardio_sessions").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
   ]);
 
@@ -44,6 +49,7 @@ export async function GET() {
     profile.error,
     goals.error,
     measurements.error,
+    progressCheckins.error,
     consents.error,
     workoutPlans.error,
     workoutSessions.error,
@@ -70,7 +76,9 @@ export async function GET() {
     },
     profile: profile.data,
     goals: goals.data ?? [],
+    goal_history: goalHistory.available ? goalHistory.entries : null,
     measurements: measurements.data ?? [],
+    progress_checkins: progressCheckins.data ?? [],
     consents: consents.data ?? [],
     workout_plans: workoutPlans.data ?? [],
     workout_sessions: workoutSessions.data ?? [],

@@ -4,11 +4,13 @@ import { ManualNutritionBuilder } from "@/components/manual-nutrition-builder";
 import { prepareNutritionEditor } from "@/features/planning/nutrition-editor";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { getPremiumAccess } from "@/lib/premium-access-server";
 
 export default async function ManualNutritionPage({ searchParams }: { searchParams: Promise<{ source?: string }> }) {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
   if (!auth.user) redirect("/login");
+  if (!await getPremiumAccess(auth.user.id)) redirect("/dashboard?tab=nutrition");
   const db = createAdminClient();
   const { data: foods, error: foodsError } = await db.from("foods_catalog").select("id, name, category, calories_per_100g, protein_per_100g, carbs_per_100g, fats_per_100g").order("name");
   if (foodsError || !foods) throw new Error("No hemos podido cargar el catálogo de alimentos.");

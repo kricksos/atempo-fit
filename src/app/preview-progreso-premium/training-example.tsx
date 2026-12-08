@@ -14,22 +14,38 @@ const dates = ["Hace 12 sem.", "Hace 10 sem.", "Hace 8 sem.", "Hace 6 sem.", "Ha
 
 const exercises = [
   {
-    id: "press", name: "Press de banca", muscle: "Pectoral", reps: 8,
+    id: "press", name: "Press de banca", muscle: "Pectoral", reps: 8, color: "#08786f", fill: "#e7f6f3", border: "#8bcabd",
     weights: [50, 52.5, 52.5, 55, 60, 60, 62.5, 65], repetitions: [8, 8, 9, 8, 8, 8, 8, 8],
     sets: ["60 kg × 10", "62,5 kg × 8", "65 kg × 8"],
   },
   {
-    id: "sentadilla", name: "Sentadilla con barra", muscle: "Cuádriceps", reps: 8,
+    id: "sentadilla", name: "Sentadilla con barra", muscle: "Cuádriceps", reps: 8, color: "#375dac", fill: "#edf2ff", border: "#a6bbe7",
     weights: [55, 57.5, 60, 60, 62.5, 62.5, 65, 67.5], repetitions: [8, 8, 8, 9, 8, 9, 8, 8],
     sets: ["60 kg × 10", "65 kg × 8", "67,5 kg × 8"],
   },
   {
-    id: "remo", name: "Remo con mancuerna", muscle: "Dorsal", reps: 10,
+    id: "remo", name: "Remo con mancuerna", muscle: "Dorsal", reps: 10, color: "#7550a4", fill: "#f3eefb", border: "#c5b0de",
     weights: [20, 20, 22, 22, 24, 24, 26, 26], repetitions: [10, 11, 10, 10, 10, 11, 10, 10],
     sets: ["22 kg × 12", "24 kg × 10", "26 kg × 10"],
   },
+  {
+    id: "inclinado", name: "Press inclinado con mancuernas", muscle: "Pectoral", reps: 8, color: "#b6503c", fill: "#fff0ec", border: "#e5b3a5",
+    weights: [16, 16, 18, 18, 20, 20, 22, 22], repetitions: [8, 8, 8, 9, 8, 9, 8, 8],
+    sets: ["18 kg × 10", "20 kg × 8", "22 kg × 8"],
+  },
+  {
+    id: "prensa", name: "Prensa de piernas", muscle: "Cuádriceps", reps: 10, color: "#996322", fill: "#fff5e3", border: "#e3c28e",
+    weights: [90, 90, 95, 100, 100, 105, 110, 115], repetitions: [10, 10, 10, 10, 10, 10, 10, 10],
+    sets: ["100 kg × 12", "110 kg × 10", "115 kg × 10"],
+  },
+  {
+    id: "jalon", name: "Jalón al pecho", muscle: "Dorsal", reps: 10, color: "#a94775", fill: "#fceef4", border: "#e3b2c8",
+    weights: [35, 35, 37.5, 37.5, 40, 40, 42.5, 45], repetitions: [10, 10, 10, 10, 10, 10, 10, 10],
+    sets: ["40 kg × 12", "42,5 kg × 10", "45 kg × 10"],
+  },
 ] as const;
 type ExerciseId = (typeof exercises)[number]["id"];
+const muscleFilters = ["Todos", ...new Set(exercises.map((exercise) => exercise.muscle))];
 
 const muscleData = [
   { id: "pecho", name: "Pectoral", values: { "4": 24, "12": 64 }, exercise: "Press de banca", tone: "#3d9d89" },
@@ -62,13 +78,13 @@ function PerformanceChart({ exercise, period, metric }: { exercise: (typeof exer
     <div className="relative mt-5 h-44 sm:h-52">
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" className="absolute inset-0 h-full w-full">
         <path d="M0 20H100 M0 50H100 M0 80H100" stroke="#e8f0ed" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-        <path d={`M${points[0].x} 100 ${points.map(({ x, y }) => `L${x} ${y}`).join(" ")} L${points[points.length - 1].x} 100 Z`} fill="#e7f6f1" />
-        <polyline points={points.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke="#138b78" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+        <path d={`M${points[0].x} 100 ${points.map(({ x, y }) => `L${x} ${y}`).join(" ")} L${points[points.length - 1].x} 100 Z`} fill={exercise.fill} />
+        <polyline points={points.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke={exercise.color} strokeWidth="3" vectorEffect="non-scaling-stroke" />
       </svg>
-      {points.map((point) => <button key={point.index} type="button" onClick={() => setSelectedIndex(point.index)} aria-pressed={selected === point.index} aria-label={`${dates[point.index]}: ${number(point.value)} ${unit}`} style={{ left: `${point.x}%`, top: `${point.y}%` }} className={`absolute grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full ${focus}`}><span className={`size-3 rounded-full border-2 border-white shadow-sm ${selected === point.index ? "scale-125 bg-[#075d54] ring-4 ring-[#bce6da]" : "bg-[#138b78]"}`} /></button>)}
+      {points.map((point) => <button key={point.index} type="button" onClick={() => setSelectedIndex(point.index)} aria-pressed={selected === point.index} aria-label={`${dates[point.index]}: ${number(point.value)} ${unit}`} style={{ left: `${point.x}%`, top: `${point.y}%` }} className={`absolute grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full ${focus}`}><span style={{ backgroundColor: exercise.color, boxShadow: selected === point.index ? `0 0 0 4px ${exercise.border}` : undefined }} className={`size-3 rounded-full border-2 border-white shadow-sm ${selected === point.index ? "scale-125" : ""}`} /></button>)}
     </div>
     <div className="mt-2 flex justify-between text-[11px] text-[#71858c]"><span>{dates[start]}</span><span>Última sesión</span></div>
-    <div aria-live="polite" className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#f1f8f6] px-4 py-3"><div><p className="text-xs font-semibold text-[#526e75]">{dates[selected]}</p><p className="mt-1 text-sm font-semibold text-[#173b44]">{number(exercise.weights[selected])} kg × {exercise.repetitions[selected]} repeticiones</p></div><span className="text-xs text-[#647b82]">Serie con mayor carga</span></div>
+    <div aria-live="polite" style={{ backgroundColor: exercise.fill }} className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3"><div><p className="text-xs font-semibold text-[#526e75]">{dates[selected]}</p><p className="mt-1 text-sm font-semibold text-[#173b44]">{number(exercise.weights[selected])} kg × {exercise.repetitions[selected]} repeticiones</p></div><span className="text-xs text-[#647b82]">Serie con mayor carga</span></div>
     <p className="mt-3 text-xs leading-5 text-[#71858c]">Toca un punto para consultar el registro. La gráfica no empieza necesariamente en cero.</p>
   </div>;
 }
@@ -76,7 +92,9 @@ function PerformanceChart({ exercise, period, metric }: { exercise: (typeof exer
 function ExerciseDetail({ exerciseId, setExerciseId, period }: { exerciseId: ExerciseId; setExerciseId: (id: ExerciseId) => void; period: Period }) {
   const [metric, setMetric] = useState<Metric>("carga");
   const [showSets, setShowSets] = useState(false);
+  const [muscleFilter, setMuscleFilter] = useState("Todos");
   const exercise = exercises.find((item) => item.id === exerciseId)!;
+  const filteredExercises = exercises.filter((item) => muscleFilter === "Todos" || item.muscle === muscleFilter);
   const first = period === "4" ? 4 : 0;
   const delta = exercise.weights[7] - exercise.weights[first];
 
@@ -86,10 +104,12 @@ function ExerciseDetail({ exerciseId, setExerciseId, period }: { exerciseId: Exe
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#08786f]">Tu biblioteca</p>
         <h3 className="mt-2 text-xl font-semibold">Elige un ejercicio</h3>
         <p className="mt-2 text-sm leading-6 text-[#71858c]">Compara tus registros de la misma variante.</p>
-        <div className="mt-4 space-y-2">{exercises.map((item) => <button key={item.id} type="button" onClick={() => { setExerciseId(item.id); setShowSets(false); }} aria-pressed={exerciseId === item.id} className={`flex min-h-16 w-full items-center gap-3 rounded-2xl border p-3 text-left ${exerciseId === item.id ? "border-[#81c7b8] bg-[#eff9f6]" : "border-[#e8eeed] hover:bg-[#f7faf9]"} ${focus}`}><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white text-[#08786f]"><Dumbbell size={17} aria-hidden="true" /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{item.name}</span><span className="mt-1 block text-xs text-[#71858c]">{item.muscle}</span></span><ArrowRight size={16} className="shrink-0 text-[#6aa997]" aria-hidden="true" /></button>)}</div>
+        <label className="mt-4 block text-xs font-semibold text-[#526e75]">Filtrar por músculo principal<select value={muscleFilter} onChange={(event) => { const next = event.target.value; setMuscleFilter(next); const matches = exercises.filter((item) => next === "Todos" || item.muscle === next); if (matches.length > 0 && !matches.some((item) => item.id === exerciseId)) { setExerciseId(matches[0].id); setShowSets(false); } }} className={`mt-2 min-h-11 w-full rounded-xl border border-[#dce6e8] bg-white px-3 text-sm ${focus}`}>{muscleFilters.map((muscle) => <option key={muscle} value={muscle}>{muscle === "Todos" ? "Todos los músculos" : muscle}</option>)}</select></label>
+        <p className="mt-3 text-xs text-[#71858c]">{filteredExercises.length} {filteredExercises.length === 1 ? "ejercicio" : "ejercicios"} de ejemplo</p>
+        <div className="mt-2 space-y-2">{filteredExercises.map((item) => <button key={item.id} type="button" onClick={() => { setExerciseId(item.id); setShowSets(false); }} aria-pressed={exerciseId === item.id} style={{ backgroundColor: item.fill, borderColor: exerciseId === item.id ? item.color : item.border }} className={`flex min-h-16 w-full items-center gap-3 rounded-2xl border p-3 text-left ${exerciseId === item.id ? "ring-1" : "hover:shadow-sm"} ${focus}`}><span style={{ color: item.color }} className="grid size-9 shrink-0 place-items-center rounded-xl bg-white"><Dumbbell size={17} aria-hidden="true" /></span><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{item.name}</span><span className="mt-1 block text-xs text-[#71858c]">{item.muscle}{exerciseId === item.id ? " · Seleccionado" : ""}</span></span><ArrowRight size={16} style={{ color: item.color }} className="shrink-0" aria-hidden="true" /></button>)}</div>
       </section>
       <section className={card}>
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#08786f]">Evolución por ejercicio</p><h3 className="mt-2 text-xl font-semibold sm:text-2xl">{exercise.name}</h3><p className="mt-1 text-sm text-[#71858c]">Una serie por sesión · datos de ejemplo</p></div><span className="rounded-full bg-[#edf8f4] px-3 py-1.5 text-xs font-semibold text-[#08786f]">Últimas {period} semanas</span></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><p style={{ color: exercise.color }} className="text-xs font-bold uppercase tracking-[0.14em]">Evolución por ejercicio · {exercise.muscle}</p><h3 className="mt-2 text-xl font-semibold sm:text-2xl">{exercise.name}</h3><p className="mt-1 text-sm text-[#71858c]">Una serie por sesión · datos de ejemplo</p></div><span style={{ color: exercise.color, backgroundColor: exercise.fill }} className="rounded-full px-3 py-1.5 text-xs font-semibold">Últimas {period} semanas</span></div>
         <div className="mt-5 flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs text-[#71858c]">Última serie con mayor carga</p><p className="mt-1 text-3xl font-semibold tracking-tight">{number(exercise.weights[7])} <span className="text-base font-normal text-[#71858c]">kg × {exercise.repetitions[7]} reps</span></p></div><div role="group" aria-label="Métrica del ejercicio" className="flex rounded-xl bg-[#f1f6f4] p-1">{([{ id: "carga", label: "Carga" }, { id: "repeticiones", label: "Repeticiones" }] as const).map((item) => <button key={item.id} type="button" onClick={() => setMetric(item.id)} aria-pressed={metric === item.id} className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${metric === item.id ? "bg-white text-[#08786f] shadow-sm" : "text-[#71858c]"} ${focus}`}>{item.label}</button>)}</div></div>
         <PerformanceChart key={`${exercise.id}-${period}-${metric}`} exercise={exercise} period={period} metric={metric} />
       </section>

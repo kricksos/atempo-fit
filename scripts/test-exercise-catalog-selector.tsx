@@ -63,6 +63,13 @@ const filtersMarkup = renderToStaticMarkup(React.createElement(ExerciseMuscleFil
 assert.match(filtersMarkup, /aria-label="Filtrar catálogo por músculo"/);
 assert.match(filtersMarkup, /aria-pressed="true"[^>]*>.*?Pectoral/);
 assert.match(filtersMarkup, /Otros/);
+const selectMarkup = renderToStaticMarkup(React.createElement(ExerciseMuscleFilters, { catalog, filter: "pectorals", onFilterChange: () => {}, display: "select" }));
+assert.match(selectMarkup, /aria-label="Grupo muscular"/);
+assert.match(selectMarkup, /value="all">Todos los músculos/);
+assert.match(selectMarkup, /value="pectorals" selected="">Pectoral/);
+assert.match(selectMarkup, /value="other">Otros/);
+const knownOnlyMarkup = renderToStaticMarkup(React.createElement(ExerciseMuscleFilters, { catalog: [catalog[0]], filter: "all", onFilterChange: () => {}, display: "select" }));
+assert.doesNotMatch(knownOnlyMarkup, /value="other"/);
 const fullDayMarkup = renderToStaticMarkup(React.createElement(ExerciseCatalogSelector, { catalog, selectedIds: ["1"], onToggle: () => {}, externalFilter: "all", editorMode: true, limitReached: true }));
 assert.match(fullDayMarkup, /límite de 12 ejercicios/);
 assert.match(fullDayMarkup, /disabled="" aria-pressed="false" aria-label="Curl de antebrazo, límite de ejercicios alcanzado"/);
@@ -70,6 +77,15 @@ assert.doesNotMatch(fullDayMarkup, /disabled="" aria-pressed="true" aria-label="
 const unavailableSelected = renderToStaticMarkup(React.createElement(ExerciseCatalogSelector, { catalog: [{ ...catalog[0], available: false }], selectedIds: ["1"], onToggle: () => {}, editorMode: true, limitReached: true }));
 assert.match(unavailableSelected, /aria-pressed="true" aria-label="Press banca, quitar del día"/);
 assert.doesNotMatch(unavailableSelected, /disabled="" aria-pressed="true" aria-label="Press banca/);
+const barbellPress = { ...catalog[0], id: "barbell", name: "Press banca con barra" };
+const duplicatePresses = [catalog[0], barbellPress];
+const deduplicatedMarkup = renderToStaticMarkup(React.createElement(ExerciseCatalogSelector, { catalog: duplicatePresses, selectedIds: [], onToggle: () => {}, editorMode: true }));
+assert.doesNotMatch(deduplicatedMarkup, /aria-label="Press banca, añadir al día"/);
+assert.match(deduplicatedMarkup, /aria-label="Press banca con barra, añadir al día"/);
+const selectedLegacyMarkup = renderToStaticMarkup(React.createElement(ExerciseCatalogSelector, { catalog: duplicatePresses, selectedIds: ["1"], onToggle: () => {}, editorMode: true }));
+assert.match(selectedLegacyMarkup, /aria-label="Press banca, quitar del día"/);
+const missingReplacementMarkup = renderToStaticMarkup(React.createElement(ExerciseCatalogSelector, { catalog: [catalog[0], { ...barbellPress, available: false }], selectedIds: [], onToggle: () => {}, editorMode: true }));
+assert.match(missingReplacementMarkup, /aria-label="Press banca, añadir al día"/);
 const favoritesMarkup = renderToStaticMarkup(React.createElement(ExerciseCatalogSelector, { catalog, selectedIds: [], onToggle: () => {}, favoriteIds: ["1"], onFavorite: () => {} }));
 assert.match(favoritesMarkup, /Solo favoritos/);
 assert.match(favoritesMarkup, /aria-pressed="true" aria-label="Quitar de favoritos: Press banca"/);
@@ -83,12 +99,14 @@ for (const name of ["bench-press", "overhead-press", "squat"]) {
 }
 
 const candidates = getIllustrationPreviewCatalog();
-assert.equal(candidates.length, 180);
+assert.equal(candidates.length, 181);
 assert.equal(new Set(candidates.map((exercise) => exercise.name)).size, candidates.length);
 assert.ok(candidates.every((exercise) => exercise.image === null || exercise.image.startsWith("/")));
 assert.deepEqual(candidates.filter((exercise) => exercise.image === null).map((exercise) => exercise.name), []);
 assert.equal(candidates.find((exercise) => exercise.name === "Plancha")?.imageEnd, null);
 assert.equal(candidates.find((exercise) => exercise.name === "Press banca")?.image, "/exercises/illustration-samples/bench-press-blend.webp");
+assert.equal(candidates.find((exercise) => exercise.name === "Press inclinado con mancuernas")?.image, "/exercises/illustrations/incline-dumbbell-press/start.webp");
+assert.equal(candidates.find((exercise) => exercise.name === "Press inclinado con mancuernas")?.imageEnd, "/exercises/illustrations/incline-dumbbell-press/end.webp");
 assert.equal(candidates.find((exercise) => exercise.name === "Curl inverso de pie con mancuernas"), undefined);
 for (const name of ["Prensa de piernas", "Extensión de tríceps en máquina", "Curl femoral de pie en máquina", "Prensa de gemelos en máquina de piernas", "Press francés con barra Z", "Cruce de poleas bajas", "Curl de bíceps en banco Scott"]) {
   assert.ok(candidates.find((exercise) => exercise.name === name)?.image, name);

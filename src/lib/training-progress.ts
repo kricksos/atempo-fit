@@ -19,9 +19,9 @@ export type TrainingSession = {
 export type TrainingProgressData = { asOf: string; sessions: TrainingSession[] };
 export type TrainingMetric = "carga" | "repeticiones" | "tiempo";
 
-export function sessionsInPeriod(data: TrainingProgressData, weeks: number) {
+export function sessionsInPeriod(data: TrainingProgressData, weeks: number | "all") {
   const end = Date.parse(data.asOf);
-  const start = end - weeks * 7 * 86400000;
+  const start = weeks === "all" ? -Infinity : end - weeks * 7 * 86400000;
   return data.sessions
     .filter((session) => {
       const time = Date.parse(session.completedAt);

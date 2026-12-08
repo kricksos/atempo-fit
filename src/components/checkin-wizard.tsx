@@ -1,15 +1,17 @@
 "use client";
 
-import { NavigationAnchor, NavigationButton, NavigationLink } from "@/components/navigation-control";
-import { ArrowRight, Check, LoaderCircle } from "lucide-react";
+import { NavigationAnchor, NavigationLink } from "@/components/navigation-control";
+import { Check, LoaderCircle } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { EquipmentSelector } from "@/components/equipment-selector";
+import { QuestionnaireOption, QuestionnaireStep, questionnairePrimary } from "@/components/questionnaire-workspace";
 import { checkinRecommendationSchema, checkinResultSchema, type CheckinRecommendation } from "@/features/planning/checkin-proposal";
 import { foodRestrictionOptions } from "@/lib/food-restrictions";
 import { equipmentFromLabels, homeEquipmentLabelsFromValues, homeEquipmentOptions, type ExerciseEquipment } from "@/lib/exercise-equipment";
 import { injuryOptions } from "@/lib/injuries";
+import { priorityOptions, togglePrioritySelection } from "@/lib/priorities";
 import { trainingPlaces, type TrainingPlace } from "@/lib/training-place";
 import { continuityOptions, experienceOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
 
@@ -33,6 +35,7 @@ type CheckinWizardProps = {
   initialTrainingEquipment: ExerciseEquipment[] | null;
   initialInjuries: string[];
   initialFoodRestrictions: string[];
+  initialPriorities: string[];
   mode: "workout" | "nutrition" | "general";
   email: string;
   name: string;
@@ -49,12 +52,13 @@ const steps: Step[] = [
   { key: "duration", title: "¿Cuánto tiempo tienes para fuerza por sesión?", description: "El tiempo es orientativo e incluye calentamiento y descansos. El cardio se añade aparte.", options: durationOptions },
   { key: "place", title: "¿Dónde entrenas ahora?", description: "Si cambiaste de gimnasio o entrenas en casa, lo tenemos en cuenta.", options: placeOptions },
   { key: "equipment", title: "¿Qué material tienes en casa?", description: "Marca el material básico del que dispones o elige «Sin material».", options: ["Sin material", ...homeEquipmentOptions.map((option) => option.label)] },
+  { key: "priorities", title: "¿Qué zonas te gustaría priorizar?", description: "Elige hasta dos o ninguna. El resto del cuerpo también seguirá formando parte de tu rutina.", options: ["Ninguna", ...priorityOptions] },
   { key: "foodRestrictions", title: "¿Qué alergias o intolerancias debemos tener en cuenta?", description: "Estas selecciones se aplicarán directamente a tu nueva dieta.", options: foodRestrictionOptions },
   { key: "injuries", title: "¿Qué zonas debemos proteger en tu rutina?", description: "Tendremos en cuenta las restricciones registradas. Ante molestias o lesiones, consulta a un profesional.", options: injuryOptions },
   { key: "selfReport", title: "¿Qué te gustaría hacer ahora?", description: "Elige cómo quieres continuar. Nada cambia hasta que lo confirmes.", options: selfReportOptions.map((option) => option.label) },
 ];
 
-export function CheckinWizard({ initialGoal, initialExperience, initialContinuity, initialTechnique, initialDaysPerWeek, initialSessionDuration, initialTrainingPlace, initialTrainingEquipment, initialInjuries, initialFoodRestrictions, mode, email, name }: CheckinWizardProps) {
+export function CheckinWizard({ initialGoal, initialExperience, initialContinuity, initialTechnique, initialDaysPerWeek, initialSessionDuration, initialTrainingPlace, initialTrainingEquipment, initialInjuries, initialFoodRestrictions, initialPriorities, mode, email, name }: CheckinWizardProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [goal, setGoal] = useState(initialGoal);
   const [experience, setExperience] = useState(initialExperience);
@@ -66,6 +70,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
   const [equipment, setEquipment] = useState<string[]>(initialTrainingEquipment === null ? [] : initialTrainingEquipment.length ? homeEquipmentLabelsFromValues(initialTrainingEquipment) : ["Sin material"]);
   const [foodRestrictions, setFoodRestrictions] = useState<string[]>(initialFoodRestrictions);
   const [injuries, setInjuries] = useState<string[]>(initialInjuries);
+  const [priorities, setPriorities] = useState<string[]>(initialPriorities.length ? initialPriorities : ["Ninguna"]);
   const [selfReport, setSelfReport] = useState<"" | "bien" | "actualizar">("");
   const [isSaving, setIsSaving] = useState(false);
   const [isActivating, setIsActivating] = useState(false);
@@ -96,9 +101,16 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
     .map((item) => item.key === "selfReport" ? { ...item, options: contextualSelfReportOptions.map((option) => option.label) } : item);
   const step = visibleSteps[currentIndex];
   const progress = Math.round(((currentIndex + 1) / visibleSteps.length) * 100);
-  const valueByKey: Record<string, string | string[]> = { goal, experience, continuity, technique, days, duration, place, equipment, foodRestrictions, injuries, selfReport: contextualSelfReportOptions.find((option) => option.value === selfReport)?.label ?? "" };
+  const valueByKey: Record<string, string | string[]> = { goal, experience, continuity, technique, days, duration, place, equipment, foodRestrictions, injuries, priorities, selfReport: contextualSelfReportOptions.find((option) => option.value === selfReport)?.label ?? "" };
 
   function select(value: string) {
+    if (step.key === "priorities") {
+      setError(null);
+      const next = togglePrioritySelection(priorities, value);
+      if (!next) { setError("Puedes elegir hasta dos zonas prioritarias."); return; }
+      setPriorities(next.length ? next : ["Ninguna"]);
+      return;
+    }
     if (step.key === "equipment") {
       if (value === "Sin material") { setEquipment(["Sin material"]); return; }
       const withoutNone = equipment.filter((item) => item !== "Sin material");
@@ -149,6 +161,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
         experience,
         trainingContinuity: continuity === undisclosedTrainingAnswer ? null : continuity,
         trainingTechnique: technique === undisclosedTrainingAnswer ? null : technique,
+        priorities: priorities.filter((label) => label !== "Ninguna"),
       } : {}),
       daysPerWeek: Number(days.match(/\d+/)?.[0] ?? 3),
       sessionDuration: Number(duration.match(/\d+/)?.[0] ?? 60),
@@ -185,6 +198,10 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
   }
 
   function goNext() {
+    if (step.key === "priorities" && priorities.filter((label) => label !== "Ninguna").length > 2) {
+      setError("Selecciona como máximo dos prioridades para continuar.");
+      return;
+    }
     if (["experience", "continuity", "technique"].includes(step.key) && !valueByKey[step.key]) {
       setError("Selecciona una respuesta para continuar.");
       return;
@@ -218,18 +235,18 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
       profile_only: { title: "Tus respuestas están listas", text: "Todavía no hay un plan activo para actualizar. Puedes guardar tus respuestas y generar tu plan después.", action: "Guardar respuestas" },
     };
     const copy = recommendationCopy[recommendation.recommendation] ?? recommendationCopy.update_plan;
-    return <main className="min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8"><div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl flex-col items-center justify-center text-center">
-      <span className="grid size-14 place-items-center rounded-2xl bg-[#e7f5b4] text-[#60703d]"><Check size={26} /></span>
-      <p className="mt-8 text-xs font-semibold uppercase tracking-[0.16em] text-[#819078]">Revisión de tu plan</p>
+    return <main className="min-h-screen bg-[#f4f6f8] px-4 py-4 text-[#172f3b] sm:px-7 sm:py-7"><div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl flex-col items-center justify-center text-center">
+      <span className="grid size-14 place-items-center rounded-2xl bg-[#e7f6f3] text-[#08786f]"><Check size={26} aria-hidden="true" /></span>
+      <p className="mt-8 text-xs font-bold uppercase tracking-[0.16em] text-[#08786f]">Revisión de tu plan</p>
       <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{copy.title}</h1>
-      <p className="mt-4 max-w-lg leading-7 text-[#68736b]">{copy.text}</p>
+      <p className="mt-4 max-w-lg leading-7 text-[#647b82]">{copy.text}</p>
       {recommendation.error && <p role="alert" className="mt-4 text-sm font-semibold text-[#a64e3c]">{recommendation.error}</p>}
-      {recommendation.days && <details className="mt-6 w-full rounded-2xl border border-[#d3dbcf] bg-[#f8f7f1] p-4 text-left"><summary className="cursor-pointer text-sm font-semibold text-[#536b2c]">Ver ejercicios propuestos</summary><div className="mt-4 space-y-4">{recommendation.days.map((day, index) => <div key={`${day.name}-${index}`}><p className="text-sm font-semibold">{day.name}</p><ul className="mt-2 space-y-1 text-sm text-[#68736b]">{day.exercises.map((exercise) => <li key={exercise.name}>{exercise.name} · {exercise.sets} × {exercise.repetitions} · {exercise.restSeconds} s descanso</li>)}</ul></div>)}</div></details>}
+      {recommendation.days && <details className="mt-6 w-full rounded-2xl border border-[#e1e9eb] bg-white p-4 text-left"><summary className="cursor-pointer text-sm font-semibold text-[#08786f]">Ver ejercicios propuestos</summary><div className="mt-4 space-y-4">{recommendation.days.map((day, index) => <div key={`${day.name}-${index}`}><p className="text-sm font-semibold">{day.name}</p><ul className="mt-2 space-y-1 text-sm text-[#647b82]">{day.exercises.map((exercise) => <li key={exercise.name}>{exercise.name} · {exercise.sets} × {exercise.repetitions} · {exercise.restSeconds} s descanso</li>)}</ul></div>)}</div></details>}
       {recommendation.adaptationNotes?.map((note) => <p key={note} className="mt-3 max-w-lg text-sm text-[#68736b]">{note}</p>)}
       {recommendation.recommendation === "keep_plan" && recommendation.structuralChange && <p className="mt-4 max-w-lg text-sm text-[#805321]">Si han cambiado tus lesiones, material o restricciones alimentarias, el plan actual podría no ser adecuado. Revísalo antes de seguir utilizándolo.</p>}
       {mode !== "nutrition" && !recommendation.adaptationNotes?.length && injuries.some((injury) => injury !== "Ninguna") && <p className="mt-4 max-w-lg text-sm text-[#68736b]">Si tienes molestias o lesiones, consulta a un profesional antes de entrenar.</p>}
       {mode !== "general" && recommendation.changed.includes("objetivo") && <p className="mt-3 text-sm text-[#805321]">Al cambiar el objetivo, {mode === "workout" ? "tu dieta" : "tu rutina"} seguirá igual y quedará pendiente de revisión.</p>}
-      <div className="mt-8 flex flex-wrap justify-center gap-3"><button type="button" onClick={() => submit(true, recommendation.proposalToken)} className="rounded-full bg-[#18231f] px-6 py-3 text-sm font-semibold text-white">{copy.action}</button><NavigationLink href={mode === "nutrition" ? "/dashboard?tab=nutrition" : "/dashboard?tab=training"} kind="back">Cancelar</NavigationLink></div>
+      <div className="mt-8 flex flex-wrap justify-center gap-3"><button type="button" onClick={() => submit(true, recommendation.proposalToken)} className={questionnairePrimary}>{copy.action}</button><NavigationLink href={mode === "nutrition" ? "/dashboard?tab=nutrition" : "/dashboard?tab=training"} kind="back" className="border-[#dce7e6] text-[#526e75] hover:bg-[#f1f8f6]">Cancelar</NavigationLink></div>
     </div></main>;
   }
 
@@ -245,19 +262,20 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
     };
 
     return (
-      <main className="min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8">
+      <main className="min-h-screen bg-[#f4f6f8] px-4 py-4 text-[#172f3b] sm:px-7 sm:py-7">
         <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-2xl flex-col items-center justify-center text-center">
-          <span className="grid size-14 place-items-center rounded-2xl bg-[#18231f] text-[#d7f36b]">
+          <span className="grid size-14 place-items-center rounded-2xl bg-[#173b44] text-[#a6eee0]">
             {result ? <Check size={26} /> : <LoaderCircle size={26} className="animate-spin" />}
           </span>
           <h1 className="mt-8 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{isActivating ? result ? (mode === "general" ? "Plan activado." : "Rutina activada.") : (mode === "general" ? "Activando tu plan..." : "Activando tu rutina...") : result ? "Revisión completada." : loadingStages[loadingStageIndex]}</h1>
-          <p className="mt-3 max-w-md text-[#68736b]">{result ? (messages[result.action] ?? "Hemos guardado tu revisión.") : isActivating ? "Estamos comprobando la propuesta y guardando tus cambios." : "Estamos recalculando tu plan con tus nuevos datos."}</p>
+          <p className="mt-3 max-w-md text-[#647b82]">{result ? (messages[result.action] ?? "Hemos guardado tu revisión.") : isActivating ? "Estamos comprobando la propuesta y guardando tus cambios." : "Estamos recalculando tu plan con tus nuevos datos."}</p>
           {result && mode !== "general" && result.changed.includes("objetivo") && <p className="mt-3 max-w-md text-sm text-[#805321]">{mode === "workout" ? "Tu dieta" : "Tu rutina"} sigue igual y está pendiente de revisión por el cambio de objetivo.</p>}
-          <div className="mt-8 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#dfe4d8]"><div className="h-full rounded-full bg-[#72873f] transition-all duration-500" style={{ width: `${loadingProgress}%` }} /></div>
+          <div className="mt-8 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#e7efed]"><div className="h-full rounded-full bg-[#08786f] transition-all duration-500" style={{ width: `${loadingProgress}%` }} /></div>
+          {!result && <p className="mt-3 text-xs text-[#71858c]">Las etapas son orientativas y no indican progreso medido.</p>}
           <ul className="mt-8 space-y-2 text-left">
             {loadingStages.map((stage, index) => (
-              <li key={stage} className={`flex items-center gap-2 text-sm ${result || index <= loadingStageIndex ? "text-[#3d4a24] font-semibold" : "text-[#a7b09c]"}`}>
-                {result || index < loadingStageIndex ? <Check size={15} className="text-[#72873f]" /> : index === loadingStageIndex ? <LoaderCircle size={15} className="animate-spin" /> : <span className="size-[15px]" />}
+              <li key={stage} className={`flex items-center gap-2 text-sm ${result || index <= loadingStageIndex ? "text-[#315d5a] font-semibold" : "text-[#a2b3b5]"}`}>
+                {result || index < loadingStageIndex ? <Check size={15} className="text-[#08786f]" /> : index === loadingStageIndex ? <LoaderCircle size={15} className="animate-spin" /> : <span className="size-[15px]" />}
                 {stage}
               </li>
             ))}
@@ -265,7 +283,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
           {result ? (
             <>
               {result.changed.length > 0 ? <p className="mt-6 text-sm text-[#819078]">Cambios detectados: {result.changed.join(", ")}</p> : null}
-              <NavigationAnchor href="/dashboard" kind="dashboard" className="mt-8">Volver a mi panel</NavigationAnchor>
+              <NavigationAnchor href="/dashboard" kind="dashboard" className="mt-8 border-[#dce7e6] text-[#526e75] hover:bg-[#f1f8f6]">Volver a mi panel</NavigationAnchor>
             </>
           ) : null}
         </div>
@@ -274,37 +292,20 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
   }
 
   return (
-    <main className="min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-3xl flex-col">
-        <AppHeader email={email} name={name} />
-        <p className="mt-8 text-xs font-semibold uppercase tracking-[0.16em] text-[#819078]">{mode === "workout" ? "Actualización de entrenamiento" : mode === "nutrition" ? "Actualización de nutrición" : "Revisión general del plan"}</p>
-        <p className="mt-2 max-w-xl text-sm leading-6 text-[#68736b]">{mode === "workout" ? "Revisaremos tu información para adaptar tu rutina. Tu dieta se mantendrá sin cambios." : mode === "nutrition" ? "Revisaremos tu información para adaptar tu dieta. Tu rutina se mantendrá sin cambios." : "Revisaremos tus datos para comprobar si conviene actualizar tu rutina, tu dieta o ambas."}</p>
-        <p className="mt-4 text-sm text-[#68736b]">Paso {currentIndex + 1} de {visibleSteps.length}</p>
-        <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-[#dfe4d8]"><div className="h-full rounded-full bg-[#72873f] transition-all duration-300" style={{ width: `${progress}%` }} /></div>
-        <section className="flex flex-1 flex-col justify-center py-12">
-          <p className="text-sm font-semibold uppercase tracking-[0.16em] text-[#819078]">{progress}% completado</p>
-          <h1 className="mt-5 max-w-2xl text-4xl font-semibold leading-tight tracking-[-0.06em] sm:text-6xl">{step.title}</h1>
-          <p className="mt-5 max-w-xl text-lg leading-8 text-[#68736b]">{step.description}</p>
-          {step.key === "equipment" ? <EquipmentSelector selected={equipment} onSelect={select} /> : <div className="mt-10 grid max-w-2xl gap-3 sm:grid-cols-2">
+    <main className="min-h-screen bg-[#f4f6f8] px-4 py-4 text-[#172f3b] sm:px-7 sm:py-7">
+      <div className="mx-auto max-w-5xl">
+        <AppHeader email={email} name={name} variant="dashboard" />
+        <p className="mt-6 max-w-xl text-sm leading-6 text-[#647b82]">{mode === "workout" ? "Revisaremos tu información para adaptar tu rutina. Tu dieta se mantendrá sin cambios." : mode === "nutrition" ? "Revisaremos tu información para adaptar tu dieta. Tu rutina se mantendrá sin cambios." : "Revisaremos tus datos para comprobar si conviene actualizar tu rutina, tu dieta o ambas."}</p>
+        <QuestionnaireStep category={`${mode === "workout" ? "Actualización de entrenamiento" : mode === "nutrition" ? "Actualización de nutrición" : "Revisión general del plan"} · Paso ${currentIndex + 1} de ${visibleSteps.length}`} title={step.title} description={step.description} progress={progress} onBack={() => setCurrentIndex((index) => Math.max(index - 1, 0))} onNext={goNext} backDisabled={currentIndex === 0 || isSaving} nextDisabled={isSaving} saving={isSaving} nextLabel={currentIndex === visibleSteps.length - 1 ? "Terminar revisión" : "Siguiente"} status={error ? <p role="alert" className="mt-6 text-sm font-medium text-[#a64e3c]">{error}</p> : null}>
+          {step.key === "equipment" ? <EquipmentSelector selected={equipment} onSelect={select} variant="questionnaire" /> : <div className="mt-6 grid gap-2 sm:grid-cols-2">
             {step.options.map((option) => {
               const currentValue = valueByKey[step.key];
               const selected = Array.isArray(currentValue) ? currentValue.includes(option) : currentValue === option;
-              return (
-                <button type="button" key={option} onClick={() => select(option)} className={`flex min-h-16 items-center justify-between rounded-2xl border px-5 text-left transition ${selected ? "border-[#72873f] bg-[#e7f5b4]" : "border-[#d3dbcf] bg-[#f8f7f1] hover:border-[#9aaa89]"}`}>
-                  <span><span className="block font-medium">{option}</span>{step.key === "place" && <span className="mt-1 block text-sm leading-5 text-[#68736b]">{trainingPlaces.find((item) => item.value === option)?.description}</span>}{step.key === "selfReport" && <span className="mt-1 block text-sm leading-5 text-[#68736b]">{contextualSelfReportOptions.find((item) => item.label === option)?.description}</span>}</span>
-                  {selected ? <Check size={19} className="text-[#60703d]" /> : null}
-                </button>
-              );
+              const description = step.key === "place" ? trainingPlaces.find((item) => item.value === option)?.description : step.key === "selfReport" ? contextualSelfReportOptions.find((item) => item.label === option)?.description : undefined;
+              return <QuestionnaireOption key={option} label={option} selected={selected} onSelect={() => select(option)} description={description} />;
             })}
           </div>}
-          {error ? <p className="mt-6 text-sm font-medium text-[#a64e3c]">{error}</p> : null}
-        </section>
-        <footer className="flex items-center justify-between border-t border-[#d9ddd3] pt-5">
-          <NavigationButton type="button" disabled={currentIndex === 0 || isSaving} onClick={() => setCurrentIndex((index) => Math.max(index - 1, 0))} kind="back">Anterior</NavigationButton>
-          <button type="button" disabled={isSaving} onClick={goNext} className="inline-flex items-center gap-2 rounded-full bg-[#18231f] px-6 py-3 text-sm font-semibold text-[#f6f4ed] disabled:cursor-not-allowed disabled:opacity-40">
-            {isSaving ? <LoaderCircle size={17} className="animate-spin" /> : currentIndex === visibleSteps.length - 1 ? <>Terminar revisión <Check size={17} /></> : <>Siguiente <ArrowRight size={17} /></>}
-          </button>
-        </footer>
+        </QuestionnaireStep>
       </div>
     </main>
   );

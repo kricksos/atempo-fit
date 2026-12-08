@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, LoaderCircle, TrendingDown, TrendingUp } from "lucide-react";
+import { Activity, Check, HeartPulse, LoaderCircle, Moon, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -43,9 +43,12 @@ type ProgressCheckinFormProps = {
   activeFoodRestrictions: string[];
   disablePersonalizationSave?: boolean;
   mode?: "combined" | "measurements" | "wellness";
+  preview?: boolean;
 };
 
 const scoreOptions = ["1", "2", "3", "4", "5"];
+const wellnessFocus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7550a4]";
+const wellnessSurface = "rounded-[1.5rem] border border-[#e1e7eb] bg-white p-5 shadow-[0_8px_24px_rgba(20,54,57,0.04)] sm:p-6";
 const adherenceOptions: Array<{ value: Adherence; label: string }> = [
   { value: "low", label: "Me costó" },
   { value: "medium", label: "A medias" },
@@ -54,6 +57,10 @@ const adherenceOptions: Array<{ value: Adherence; label: string }> = [
 
 function scoreLabel(value: number) {
   return ["Muy bajo", "Bajo", "Normal", "Bien", "Muy bien"][value - 1] ?? "";
+}
+
+function amountLabel(value: number) {
+  return ["Nada o muy poco", "Poco", "Moderado", "Bastante", "Mucho"][value - 1] ?? "";
 }
 
 function dateLabel(value: string) {
@@ -68,7 +75,7 @@ function messageIndex(label: string, delta: number) {
   return [...label].reduce((total, character) => total + character.charCodeAt(0), Math.round(Math.abs(delta) * 10)) ;
 }
 
-export function ProgressCheckinForm({ latestCheckin, initialTargetWeightKg, latestMeasurement, previousMeasurement, primaryGoal, activeInjuries, activeFoodRestrictions, disablePersonalizationSave = false, mode = "combined" }: ProgressCheckinFormProps) {
+export function ProgressCheckinForm({ latestCheckin, initialTargetWeightKg, latestMeasurement, previousMeasurement, primaryGoal, activeInjuries, activeFoodRestrictions, disablePersonalizationSave = false, mode = "combined", preview = false }: ProgressCheckinFormProps) {
   const router = useRouter();
   const [energyScore, setEnergyScore] = useState(String(latestCheckin?.energy_score ?? 3));
   const [sleepScore, setSleepScore] = useState(String(latestCheckin?.sleep_score ?? 3));
@@ -112,6 +119,11 @@ export function ProgressCheckinForm({ latestCheckin, initialTargetWeightKg, late
   }
 
   async function submit() {
+    if (preview) {
+      setError(null);
+      setMessage("Revisión simulada. No se ha guardado información ni se han cambiado planes.");
+      return;
+    }
     setIsSaving(true);
     setMessage(null);
     setError(null);
@@ -205,6 +217,40 @@ export function ProgressCheckinForm({ latestCheckin, initialTargetWeightKg, late
     { label: "Muslo", value: latestMeasurement.thighCm, previous: previousMeasurement?.thighCm ?? null, unit: "cm" },
   ] : [];
 
+  if (mode === "wellness") {
+    const scores = [
+      { key: "energy", label: "Energía", icon: Sparkles, value: energyScore, setValue: setEnergyScore },
+      { key: "sleep", label: "Sueño", icon: Moon, value: sleepScore, setValue: setSleepScore },
+      { key: "stress", label: "Estrés", icon: HeartPulse, value: stressScore, setValue: setStressScore },
+      { key: "soreness", label: "Molestias musculares", icon: Activity, value: sorenessScore, setValue: setSorenessScore },
+    ];
+    const adherence = [
+      { key: "training", label: "Entrenamiento", value: trainingAdherence, setValue: setTrainingAdherence },
+      { key: "nutrition", label: "Alimentación", value: nutritionAdherence, setValue: setNutritionAdherence },
+    ];
+    return <div id="progress-checkin" className="space-y-4">
+      <section className={wellnessSurface} aria-labelledby="wellness-scores-title">
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#7550a4]">01 · Tu semana</p><h3 id="wellness-scores-title" className="mt-2 text-xl font-semibold">Tu valoración</h3></div>{latestCheckin && <span className="rounded-full border border-[#e1e7eb] px-3 py-1.5 text-xs font-semibold text-[#7550a4]">Última revisión: {dateLabel(latestCheckin.checked_in_at)}</span>}</div>
+        <p className="mt-2 text-sm leading-6 text-[#647b82]">Elige una puntuación del 1 al 5 para cada aspecto.</p>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">{scores.map(({ key, label, icon: Icon, value, setValue }) => <fieldset key={key} className="min-w-0 rounded-2xl border border-[#ece8f3] bg-[#fcfbfe] p-4">
+          <legend className="sr-only">{label}</legend><p aria-hidden="true" className="flex items-center gap-2 text-sm font-semibold"><span className="grid size-9 place-items-center rounded-xl bg-[#f1eafb] text-[#7550a4]"><Icon size={17} /></span>{label}</p>
+          <div className="mt-4 grid grid-cols-5 gap-1.5">{scoreOptions.map((option) => <label key={option} className="min-w-0 cursor-pointer"><input type="radio" name={`wellness-${key}`} value={option} checked={value === option} onChange={() => { setValue(option); setMessage(null); }} className="peer sr-only" /><span className="flex min-h-11 items-center justify-center rounded-xl border border-[#e4e6ed] bg-white text-sm font-semibold text-[#526e75] peer-checked:border-[#7550a4] peer-checked:bg-[#f1eafb] peer-checked:text-[#60418a] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#7550a4]">{option}<span className="sr-only"> de 5</span></span></label>)}</div><p className="mt-2 text-xs text-[#526e75]">{key === "stress" || key === "soreness" ? amountLabel(Number(value)) : scoreLabel(Number(value))}</p>{(key === "stress" || key === "soreness") && <p className="mt-1 text-xs text-[#71858c]">1 = nada o muy poco · 5 = mucho</p>}
+        </fieldset>)}</div>
+      </section>
+      <section className={wellnessSurface} aria-labelledby="wellness-adherence-title">
+        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#7550a4]">02 · Tu plan</p><h3 id="wellness-adherence-title" className="mt-2 text-xl font-semibold">¿Cómo te ha ido?</h3><p className="mt-2 text-sm leading-6 text-[#647b82]">Cuéntanos cómo has seguido el entrenamiento y la alimentación, sin juzgarte.</p>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">{adherence.map(({ key, label, value, setValue }) => <fieldset key={key} className="min-w-0"><legend className="text-sm font-semibold">{label}</legend><div className="mt-2 grid gap-2">{adherenceOptions.map((option) => <label key={option.value} className="cursor-pointer"><input type="radio" name={`wellness-${key}`} value={option.value} checked={value === option.value} onChange={() => { setValue(option.value); setMessage(null); }} className="peer sr-only" /><span className="flex min-h-11 items-center rounded-xl border border-[#e1e7eb] px-3 text-sm text-[#526e75] peer-checked:border-[#7550a4] peer-checked:bg-[#f6f2fb] peer-checked:font-semibold peer-checked:text-[#60418a] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#7550a4]">{option.label}</span></label>)}</div></fieldset>)}</div>
+        <label className="mt-5 block text-sm font-semibold">¿Hay algo más que quieras contar? <span className="font-normal text-[#71858c]">· Opcional</span><textarea value={notes} onChange={(event) => { setNotes(event.target.value); setMessage(null); }} maxLength={500} rows={3} placeholder="Por ejemplo, cambios de horarios o descanso..." className={`mt-2 w-full resize-y rounded-xl border border-[#e1e7eb] px-3 py-3 text-sm ${wellnessFocus}`} /></label><p className="mt-1 text-right text-xs text-[#71858c]">{notes.length}/500</p>
+      </section>
+      <PersonalizationStatus initialInjuries={activeInjuries} initialFoodRestrictions={activeFoodRestrictions} readOnly={disablePersonalizationSave} preview={preview} />
+      <div className={wellnessSurface}>
+        <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-semibold">Tu revisión</p><p className="mt-1 text-xs leading-5 text-[#71858c]">Si vuelves a guardar la revisión el mismo día, se actualiza.</p></div><button type="button" disabled={isSaving} onClick={submit} className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-[#7550a4] px-5 text-sm font-semibold text-white hover:bg-[#60418a] disabled:cursor-not-allowed disabled:opacity-50 ${wellnessFocus}`}>{isSaving ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}{isSaving ? "Guardando..." : preview ? "Simular guardar revisión" : "Guardar revisión"}</button></div>
+        {error && <p role="alert" className="mt-4 text-sm font-semibold text-[#9b4937]">{error}</p>}
+        {message && <div role="status" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-[#f1eafb] p-3 text-sm font-semibold text-[#60418a]"><p>{message}</p>{!preview && <Link href="/checkin" className={`rounded-full border border-[#7550a4] px-3 py-1.5 text-xs ${wellnessFocus}`}>Revisar cambios del plan</Link>}</div>}
+      </div>
+    </div>;
+  }
+
   return (
     <section id={mode === "measurements" ? "progress-measurements" : "progress-checkin"} className="rounded-[1.5rem] border border-[#e1e7eb] bg-white p-5 shadow-[0_12px_36px_rgba(19,43,57,0.05)] sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -240,7 +286,7 @@ export function ProgressCheckinForm({ latestCheckin, initialTargetWeightKg, late
       <PersonalizationStatus initialInjuries={activeInjuries} initialFoodRestrictions={activeFoodRestrictions} readOnly={disablePersonalizationSave} />
       </>}
 
-      {mode !== "wellness" && <div className="mt-4 rounded-2xl border border-[#e1e7eb] bg-white p-4">
+      <div className="mt-4 rounded-2xl border border-[#e1e7eb] bg-white p-4">
         <div>
           <h4 className="text-sm font-semibold text-[#172d32]">Evolución rápida <span className="font-normal text-[#526e69]">· opcional</span></h4>
           <p className="mt-1 text-xs leading-5 text-[#526e69]">Hemos precargado tu último registro. Corrige solo lo que haya cambiado.</p>
@@ -257,7 +303,7 @@ export function ProgressCheckinForm({ latestCheckin, initialTargetWeightKg, late
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#526e69]"><span>Último registro: {dateLabel(latestMeasurement.measuredAt)}</span>{previousMeasurement ? <span>Comparado con tu medición anterior</span> : <span>Añade otra medición para ver tu evolución</span>}</div>
           <div className="mt-4 border-t border-[#e1e7eb] pt-3"><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#526e69]">Tu lectura actual</p><div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{measurementCards.map((card) => { const delta = card.value !== null && card.previous !== null ? card.value - card.previous : null; const feedback = feedbackFor(card.label, delta); return <div key={card.label} className={`rounded-2xl border p-3 ${card.label === "Peso" ? "border-[#cadceb] bg-[#eef5fb]" : "border-[#e1e7eb] bg-white"}`}><p className="text-xs text-[#526e69]">{card.label}</p><p className="mt-2 inline-flex rounded-lg bg-[#edf2ff] px-2.5 py-1 text-sm font-semibold text-[#375dac]">{card.value === null ? "Sin dato" : `Actual: ${formatValue(card.value)} ${card.unit}`}</p><span className={`mt-2 inline-flex rounded-full px-2 py-1 text-[11px] font-semibold ${feedback.badge}`}>{feedback.label}</span><p className={`mt-2 flex items-center gap-1 text-xs font-semibold ${feedback.tone}`}>{feedback.icon === "stable" ? <span>•</span> : feedback.icon === "up" ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{delta === null ? "Sin comparación" : `${delta > 0 ? "+" : ""}${delta.toFixed(1)} ${card.unit} vs anterior`}</p><p className="mt-2 text-[11px] text-[#526e69]">Última medición: {dateLabel(latestMeasurement.measuredAt)}</p></div>; })}</div></div>
         </> : <p className="mt-3 text-xs text-[#526e69]">Este será tu primer registro de evolución.</p>}
-      </div>}
+      </div>
 
       {mode !== "measurements" && <label className="mt-4 block text-sm text-[#526e69]">¿Hay algo más que debamos saber?<textarea value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} rows={2} placeholder="Cambios de horarios, viajes, cansancio..." className="mt-1 w-full resize-none rounded-xl border border-[#e1e7eb] bg-white px-3 py-2" /></label>}
       {error ? <p className="mt-4 text-sm font-semibold text-[#9b4937]">{error}</p> : null}

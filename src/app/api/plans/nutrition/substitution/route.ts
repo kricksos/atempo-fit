@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const substitutionSchema = z.object({
   mealItemId: z.string().uuid(),
@@ -14,6 +15,8 @@ export async function POST(request: Request) {
   const authClient = await createClient();
   const { data: authData } = await authClient.auth.getUser();
   if (!authData.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(authData.user.id);
+  if (denied) return denied;
 
   const parsed = substitutionSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid substitution." }, { status: 400 });

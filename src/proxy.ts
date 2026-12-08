@@ -20,7 +20,15 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user?.banned_until && new Date(user.banned_until).getTime() > Date.now()) {
+    if (request.nextUrl.pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Esta cuenta está bloqueada." }, { status: 403 });
+    }
+    if (request.nextUrl.pathname !== "/login") {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+  }
   return response;
 }
 

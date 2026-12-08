@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { isAdminUser } from "@/lib/admin-access";
+import { PremiumGiftOperationBusyError, premiumGiftsEnabled, withPremiumGiftOperationLock } from "@/lib/premium-gifts-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
@@ -37,7 +38,17 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid profile data." }, { status: 400 });
 
   try {
+    return await withPremiumGiftOperationLock(userId, async () => {
     const db = createAdminClient();
+    if (premiumGiftsEnabled() && (parsed.data.subscriptionPlan !== undefined || parsed.data.subscriptionStatus !== undefined)) {
+      const { data: gift, error: giftError } = await db.from("premium_gifts").select("id")
+        .eq("user_id", userId).in("status", ["preparing", "active"])
+        .gt("ends_at", new Date().toISOString()).maybeSingle();
+      if (giftError) throw giftError;
+      if (gift) {
+        return NextResponse.json({ error: "No se puede cambiar el plan manualmente mientras hay un regalo pendiente o activo." }, { status: 409 });
+      }
+    }
     const profileUpdate: Database["public"]["Tables"]["profiles"]["Update"] = { updated_at: new Date().toISOString() };
     if (parsed.data.name !== undefined) profileUpdate.name = parsed.data.name;
     if (parsed.data.primaryGoal !== undefined) profileUpdate.primary_goal = parsed.data.primaryGoal;
@@ -67,7 +78,9 @@ export async function PATCH(request: Request, context: RouteContext) {
     if (auditError) throw auditError;
 
     return NextResponse.json({ saved: true });
+    });
   } catch (error) {
+    if (error instanceof PremiumGiftOperationBusyError) return NextResponse.json({ error: error.message }, { status: 409 });
     console.error("Unable to update user profile from admin", error instanceof Error ? error.message : "Unknown error");
     return NextResponse.json({ error: "Unable to update user profile." }, { status: 500 });
   }

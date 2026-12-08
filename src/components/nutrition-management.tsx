@@ -11,6 +11,7 @@ type Props = {
   planName: string | null;
   activeVersion: NutritionHistoryVersion | null;
   versions: NutritionHistoryVersion[];
+  historyTruncated?: boolean;
   initialSection?: "home" | "active";
 };
 
@@ -22,7 +23,7 @@ function dateLabel(value: string) {
   return new Date(value).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 }
 
-export function NutritionManagement({ planName, activeVersion, versions, initialSection = "home" }: Props) {
+export function NutritionManagement({ planName, activeVersion, versions, historyTruncated = false, initialSection = "home" }: Props) {
   const [section, setSection] = useState<"home" | "active" | "history">(initialSection);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const previousSection = useRef(section);
@@ -80,7 +81,7 @@ export function NutritionManagement({ planName, activeVersion, versions, initial
         </> : <NavigationLink href="/dashboard?tab=nutrition" kind="dashboard" className={`mt-6 ${navigationClass}`}>Volver a nutrición</NavigationLink>}
       </section>}
 
-      {section === "history" && <section className="mt-8 rounded-[1.75rem] border border-[#e9dedb] bg-white p-5 sm:p-7"><h2 className="text-xl font-semibold">Tus versiones</h2><p className="mt-1 text-sm leading-6 text-[#526e75]">Puedes activar una versión anterior. La dieta actual se conservará.</p><NutritionHistoryList versions={versions} /></section>}
+      {section === "history" && <section className="mt-8 rounded-[1.75rem] border border-[#e9dedb] bg-white p-5 sm:p-7"><h2 className="text-xl font-semibold">Tus versiones</h2><p className="mt-1 text-sm leading-6 text-[#526e75]">Puedes activar una versión anterior. La dieta actual se conservará.</p>{historyTruncated && <p className="mt-2 text-sm leading-6 text-[#526e75]">Se muestran las 12 versiones más recientes y, si es anterior, la dieta activa. Hay versiones más antiguas que no aparecen aquí.</p>}<NutritionHistoryList versions={versions} /></section>}
     </div>
   </main>;
 }

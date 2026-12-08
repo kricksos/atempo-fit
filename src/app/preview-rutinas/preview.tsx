@@ -67,18 +67,20 @@ const options = workoutTemplates.map((template) => ({
 export function RoutinePreview() {
   const [library, setLibrary] = useState(false);
   const [editor, setEditor] = useState(false);
+  const [redesign, setRedesign] = useState(true);
   const [manualWorkspace, setManualWorkspace] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]);
   const toggleFavorite = (key: string) => setFavorites((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key]);
   const demo = () => setMessage("Vista de demostración: esta acción no modifica ninguna rutina.");
-  if (editor) return <ManualWorkoutBuilder catalog={catalog} exerciseDetails={[]} templates={options} activeRoutine={null} routines={[]} drafts={[]} preview={{
+  if (editor) return <><div role="group" aria-label="Comparar diseño del editor" className="flex flex-wrap items-center justify-center gap-2 bg-[#e7f2ef] px-4 py-3"><span className="text-xs font-semibold text-[#315d5a]">Diseño del editor:</span>{([{ label: "Anterior", value: false }, { label: "Implementado", value: true }] as const).map((option) => <button key={option.label} type="button" aria-pressed={redesign === option.value} onClick={() => setRedesign(option.value)} className={`min-h-10 rounded-full border px-4 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#08786f] ${redesign === option.value ? "border-[#08786f] bg-[#08786f] text-white" : "border-[#bddbd4] bg-white text-[#315d5a]"}`}>{option.label}</button>)}</div><ManualWorkoutBuilder catalog={catalog} exerciseDetails={[]} templates={options} activeRoutine={null} routines={[]} drafts={[]} preview={{
     draft: { id: "preview", name: "Mi rutina de ejemplo", source: "manual", days: [
       { name: "Día 1", exercises: [{ exerciseId: "Sentadilla con peso corporal", sets: 2, repetitions: "8-12", restSeconds: 90 }] },
       { name: "Día 2", exercises: [] },
     ] },
+    redesign,
     onExit: () => { setEditor(false); setManualWorkspace(true); },
-  }} />;
+  }} /></>;
   if (library) return <WorkoutTemplateLibrary options={options} catalog={catalog} busy={false} message={message} favoriteIds={favorites} onFavorite={(id) => toggleFavorite(id)} onBack={() => { setLibrary(false); setMessage(null); }} onUse={demo} onClearMessage={() => setMessage(null)} />;
   return <ManualWorkoutStart
     activeRoutine={{ name: "Rutina de ejemplo", automatic: true, days: [{ id: "current", name: "Cuerpo completo", muscles: ["Cuádriceps", "Pectoral"], exerciseCount: 4, incomplete: false, estimatedMinutes: 38 }] }}

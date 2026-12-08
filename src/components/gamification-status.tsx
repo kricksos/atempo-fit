@@ -1,20 +1,11 @@
 "use client";
 
-import { Apple, ArrowRight, Check, ChevronDown, Flame, LineChart, Dumbbell, Sparkles, Target, Trophy, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Flame, Sparkles, Trophy, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type RefObject } from "react";
 
 import type { GamificationSummary } from "@/components/account-status";
 import { HeaderMenuPopover } from "@/components/header-menu-popover";
-
-const categoryMeta = {
-  entrenamiento: { label: "Entrenamiento", icon: Dumbbell },
-  nutrición: { label: "Nutrición", icon: Apple },
-  seguimiento: { label: "Seguimiento", icon: LineChart },
-  constancia: { label: "Constancia", icon: Flame },
-  objetivos: { label: "Objetivos", icon: Target },
-  progreso: { label: "Progreso", icon: LineChart },
-} as const;
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#375dac]";
 
@@ -85,14 +76,3 @@ export function GamificationPanel({ summary, highlightId, onClose }: { summary: 
   </>;
 }
 
-export function GamificationOverview({ summary }: { summary: GamificationSummary }) {
-  return (
-    <div className="grid gap-5 md:grid-cols-3">
-      {(Object.keys(categoryMeta) as Array<keyof typeof categoryMeta>).map((category) => {
-        const CategoryIcon = categoryMeta[category].icon;
-        const achievements = summary.achievements.filter((achievement) => achievement.category === category);
-        return <section key={category} className="rounded-2xl border border-[#d3dbcf] bg-white/70 p-4"><h2 className="flex items-center gap-2 text-sm font-semibold text-[#59645e]"><CategoryIcon size={16} className="text-[#72873f]" />{categoryMeta[category].label}</h2><div className="mt-3 space-y-2">{achievements.map((achievement) => <div key={achievement.id} className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-sm ${achievement.unlocked ? "border-[#b6c77b] bg-[#e7f5b4] text-[#3d4a24]" : "border-[#d3dbcf] bg-white text-[#a7b09c]"}`}><span className="flex min-w-0 items-center gap-2">{achievement.unlocked ? <Check size={14} className="shrink-0" /> : <Trophy size={14} className="shrink-0" />}<span className="truncate">{achievement.title}</span></span><span className="shrink-0 text-xs">{achievement.xp} XP</span></div>)}</div></section>;
-      })}
-    </div>
-  );
-}

@@ -39,6 +39,7 @@ export function ProgressPanel({ entries, primaryGoal, daysSinceLastMeasurement }
   const history = entries;
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [adjustMessage, setAdjustMessage] = useState<string | null>(null);
+  const [adjustmentUncertain, setAdjustmentUncertain] = useState(false);
 
   const sorted = useMemo(() => [...history].sort((a, b) => a.measuredAt.localeCompare(b.measuredAt)), [history]);
   const normalizedPrimaryGoal = primaryGoal.trim();
@@ -48,15 +49,32 @@ export function ProgressPanel({ entries, primaryGoal, daysSinceLastMeasurement }
 
   const referenceEntry = latest ? closestEntryNearDaysAgo(sorted, 21, 6) : null;
   const stagnationDelta = referenceEntry && latest ? latest.weightKg - referenceEntry.weightKg : null;
-  const isStagnant = hasPrimaryGoal && direction !== "neutral" && stagnationDelta !== null && (direction === "up" ? stagnationDelta <= 0 : stagnationDelta >= 0);
+  const daysBetween = referenceEntry && latest
+    ? (Date.parse(`${latest.measuredAt}T00:00:00Z`) - Date.parse(`${referenceEntry.measuredAt}T00:00:00Z`)) / 86400000
+    : 0;
+  const isStagnant = hasPrimaryGoal && direction !== "neutral" && daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 0 && daysSinceLastMeasurement <= 7 && daysBetween >= 14 && stagnationDelta !== null && (direction === "up" ? stagnationDelta <= 0 : stagnationDelta >= 0);
 
 
   async function requestAdjustment() {
     setIsAdjusting(true);
     setAdjustMessage(null);
-    const response = await fetch("/api/plans/adjust", { method: "POST" });
-    const data = await response.json().catch(() => ({}));
+    let response: Response;
+    try {
+      response = await fetch("/api/plans/adjust", { method: "POST" });
+    } catch (error) {
+      console.error("No se pudo confirmar el reajuste del plan", error);
+      setIsAdjusting(false);
+      setAdjustmentUncertain(true);
+      setAdjustMessage("No hemos podido confirmar si se ha aplicado el reajuste. Recarga y revisa tu dieta y rutina antes de volver a intentarlo.");
+      return;
+    }
+    const data = await response.json().catch(() => null);
     setIsAdjusting(false);
+    if (response.status >= 500 || (response.ok && typeof data?.adjusted !== "boolean")) {
+      setAdjustmentUncertain(true);
+      setAdjustMessage("No hemos podido confirmar si se ha aplicado el reajuste. Recarga y revisa tu dieta y rutina antes de volver a intentarlo.");
+      return;
+    }
     if (!response.ok || !data.adjusted) {
       const messages: Record<string, string> = {
         on_track: "Al comprobarlo con más detalle (incluyendo tu entrenamiento), tu progreso va bien: no hemos hecho cambios.",
@@ -64,7 +82,7 @@ export function ProgressPanel({ entries, primaryGoal, daysSinceLastMeasurement }
         low_compliance: "Antes de ajustar el plan, intenta seguirlo con más regularidad: los cambios solo son fiables si hay constancia.",
         review_required: "No hemos encontrado un cambio automático compatible con el tiempo y volumen de tu rutina. Revisa el plan con un profesional.",
       };
-      setAdjustMessage(messages[data.reason] ?? (typeof data.error === "string" ? data.error : "No hemos podido reajustar tu plan. Inténtalo de nuevo más tarde."));
+      setAdjustMessage(messages[data?.reason] ?? (typeof data?.error === "string" ? data.error : "No hemos podido reajustar tu plan. Inténtalo de nuevo más tarde."));
       return;
     }
     const parts: string[] = [];
@@ -78,12 +96,14 @@ export function ProgressPanel({ entries, primaryGoal, daysSinceLastMeasurement }
     <div className="space-y-6">
       {isStagnant ? (
         <div className="rounded-2xl border-2 border-[#c0492f] bg-[#f9e2da] px-4 py-4">
-          <p className="text-sm font-semibold text-[#7a2e1a]">Llevas unas 3 semanas sin avanzar hacia tu objetivo de {normalizedPrimaryGoal.toLowerCase()}.</p>
-          <p className="mt-1 text-sm text-[#7a2e1a]">Podemos reajustar tu dieta y tu rutina para desbloquear el progreso.</p>
-          <button type="button" disabled={isAdjusting} onClick={requestAdjustment} className="mt-3 rounded-full bg-[#34566e] px-5 py-2 text-sm font-semibold text-white disabled:opacity-60">
+          <p className="text-sm font-semibold text-[#7a2e1a]">Tu peso registrado no ha cambiado en la dirección de tu objetivo de {normalizedPrimaryGoal.toLowerCase()} durante el periodo comparado.</p>
+          <p className="mt-1 text-sm text-[#7a2e1a]">El peso por sí solo no describe todo tu progreso. Si lo deseas, puedes solicitar un reajuste de tu dieta y tu rutina.</p>
+          <p className="mt-1 text-xs leading-5 text-[#7a2e1a]">Al pulsar, se pueden aplicar cambios automáticamente a la dieta y la rutina, sin una vista previa, si hay datos suficientes.</p>
+          <button type="button" disabled={isAdjusting || adjustmentUncertain} onClick={requestAdjustment} className="mt-3 rounded-full bg-[#34566e] px-5 py-2 text-sm font-semibold text-white disabled:opacity-60">
             {isAdjusting ? "Reajustando..." : "Reajustar plan"}
           </button>
-          {adjustMessage ? <p className="mt-2 text-sm font-semibold text-[#7a2e1a]">{adjustMessage}</p> : null}
+          {adjustMessage ? <p role="status" className="mt-2 text-sm font-semibold text-[#7a2e1a]">{adjustMessage}</p> : null}
+          {adjustmentUncertain && <a href="/dashboard?tab=progress" className="mt-2 inline-block text-sm font-semibold text-[#7a2e1a] underline">Recargar y comprobar</a>}
         </div>
       ) : null}
 

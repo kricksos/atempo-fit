@@ -25,6 +25,8 @@ export async function POST(request: Request) {
       .eq("session_token_hash", tokenHash)
       .in("status", ["completed", "converted"])
       .gt("expires_at", new Date().toISOString())
+      .or(`auth_user_id.is.null,auth_user_id.eq.${parsed.data.userId}`)
+      .or(`converted_user_id.is.null,converted_user_id.eq.${parsed.data.userId}`)
       .select("id")
       .maybeSingle();
 

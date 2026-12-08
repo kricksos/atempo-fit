@@ -22,7 +22,7 @@ const names: Record<MainMovement, readonly string[]> = {
     "Marcha en puente de glúteos",
   ],
   push: [
-    "Press banca", "Press banca con mancuernas", "Press inclinado", "Press banca con barra",
+    "Press banca", "Press banca con mancuernas", "Press inclinado", "Press inclinado con mancuernas", "Press banca con barra",
     "Press banca declinado con mancuernas", "Press banca en máquina Smith", "Press banca en máquina",
     "Press banca inclinado en máquina Smith", "Press de pecho en polea", "Flexiones", "Flexiones de pecho",
     "Flexiones inclinadas", "Flexiones con pies elevados", "Flexiones con manos abiertas",
@@ -33,7 +33,8 @@ const names: Record<MainMovement, readonly string[]> = {
     "Remo con mancuerna", "Remo con barra", "Remo sentado en polea", "Remo inclinado con barra",
     "Remo con barra inclinado con agarre supino", "Remo a un brazo con mancuerna", "Remo invertido con peso corporal",
     "Remo con mancuernas en banco inclinado", "Remo en polea a un brazo de pie", "Remo sentado con banda elástica",
-    "Remo inclinado con mochila", "Remo con pesa rusa apoyado en banco",
+    "Remo inclinado con mochila", "Remo con pesa rusa apoyado en banco", "Remo inclinado con agarre supino",
+    "Remo elevado en polea", "Remo renegado con mancuernas",
   ],
 };
 

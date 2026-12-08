@@ -12,6 +12,7 @@ import { advancedTrainingReadiness, experienceOptions } from "@/lib/training-exp
 export type TemplateExercise = {
   name: string;
   alternatives?: string[];
+  fallbackOnlyAlternatives?: string[];
   optional?: boolean;
   sets: number;
   repetitions: string;
@@ -57,13 +58,13 @@ function sessions(place: WorkoutTemplate["place"], level: WorkoutTemplate["level
     : ["Peso muerto rumano con pesa rusa", "Bisagra de cadera con mancuernas hasta las rodillas", "Puente de glúteos con peso corporal"];
   const push = gym
     ? ["Press banca en máquina", "Press de pecho en polea", "Flexiones de pecho", "Flexiones con rodillas apoyadas", "Flexiones en pared"]
-    : ["Flexiones de pecho", "Flexiones con rodillas apoyadas", "Flexiones en pared"];
+    : ["Press banca con mancuernas", "Flexiones de pecho", "Flexiones con rodillas apoyadas", "Flexiones en pared"];
   const pull = gym
     ? ["Remo sentado en polea", "Remo con mancuerna", "Remo sentado con banda elástica"]
     : ["Remo con mancuerna", "Remo inclinado con mochila", "Remo sentado con banda elástica"];
   const pullB = gym
     ? ["Jalon al pecho", "Jalón al pecho con agarre cerrado"]
-    : ["Remo inclinado con mochila", "Remo con mancuerna", "Remo sentado con banda elástica"];
+    : ["Remo con mancuerna", "Remo inclinado con mochila", "Remo sentado con banda elástica"];
   const biceps = gym
     ? ["Curl de bíceps en máquina", "Curl de bíceps con mancuernas", "Curl de bíceps con banda elástica"]
     : ["Curl de bíceps con mancuernas", "Curl de bíceps con mochila", "Curl de bíceps con banda elástica"];
@@ -72,7 +73,7 @@ function sessions(place: WorkoutTemplate["place"], level: WorkoutTemplate["level
     : ["Extensión de tríceps con mancuerna", "Patada de tríceps con mancuerna"];
   const shoulders = gym
     ? ["Press de hombros en polea", "Press de hombros con banda elástica", "Press de hombros con mancuernas"]
-    : ["Press de hombros con banda elástica", "Press de hombros con mancuernas"];
+    : ["Press de hombros con mancuernas", "Press de hombros con banda elástica"];
   const calves = gym
     ? ["Elevación de gemelos de pie en máquina", "Elevación de gemelos sentado en máquina", "Elevación de gemelos en escalón"]
     : ["Elevación de gemelos en escalón"];
@@ -134,6 +135,72 @@ function sessions(place: WorkoutTemplate["place"], level: WorkoutTemplate["level
 export function workoutReplacementSessions(place: WorkoutTemplate["place"], level: WorkoutTemplate["level"]): TemplateDay[] {
   const s = sessions(place, level);
   return [s.chest, s.legsA, s.back, s.shoulder, s.legsB, s.upper, s.kneeFocused, s.hipFocused];
+}
+
+export function automaticFullBodySessions(place: WorkoutTemplate["place"], level: WorkoutTemplate["level"], count: 2 | 3): TemplateDay[] {
+  const s = sessions(place, level);
+  const gym = place === "Gimnasio";
+  const sets = level === "beginner" ? 2 : 3;
+  const knee = gym
+    ? ["Prensa de piernas", "Sentadilla goblet con mancuerna", "Sentadilla con mancuernas", "Zancadas con mancuernas", "Sentadilla con peso corporal", "Zancada atrás sin carga"]
+    : ["Sentadilla goblet con mancuerna", "Sentadilla con mancuernas", "Sentadilla con banda elástica", "Sentadilla con peso corporal", "Zancada atrás sin carga"];
+  const hip = level === "intermediate"
+    ? ["Peso muerto rumano", "Peso muerto con piernas rígidas y mancuernas", "Peso muerto rumano con pesa rusa", "Bisagra de cadera con mancuernas hasta las rodillas", "Peso muerto con banda elástica", "Puente de glúteos con peso corporal", "Puente de glúteos a una pierna"]
+    : ["Peso muerto rumano con pesa rusa", "Bisagra de cadera con mancuernas hasta las rodillas", "Peso muerto con banda elástica", "Puente de glúteos con peso corporal", "Puente de glúteos a una pierna"];
+  const push = gym
+    ? ["Press banca en máquina", "Press de pecho en polea", "Press banca con mancuernas", "Press inclinado con mancuernas", "Press banca con barra", "Press inclinado", "Press banca inclinado en máquina Smith", "Flexiones de pecho", "Flexiones con rodillas apoyadas", "Flexiones en pared"]
+    : ["Press banca con mancuernas", "Press inclinado con mancuernas", "Flexiones de pecho", "Flexiones con rodillas apoyadas", "Flexiones en pared"];
+  const pull = gym
+    ? ["Remo sentado en polea", "Jalon al pecho", "Jalón al pecho con agarre cerrado", "Remo con mancuerna", "Remo con mancuernas en banco inclinado", "Remo sentado con banda elástica", "Remo inclinado con mochila"]
+    : ["Remo con mancuerna", "Remo con mancuernas en banco inclinado", "Remo inclinado con mochila", "Remo sentado con banda elástica", "Remo con pesa rusa apoyado en banco"];
+  const shoulder = gym
+    ? ["Press de hombros en polea", "Press de hombros con mancuernas", "Elevaciones laterales con mancuernas", "Press de hombros a un brazo con mancuerna", "Press de hombros con banda elástica", "Elevaciones laterales con banda elástica"]
+    : ["Press de hombros con mancuernas", "Elevaciones laterales con mancuernas", "Press de hombros a un brazo con mancuerna", "Press de hombros con banda elástica", "Elevaciones laterales con banda elástica", "Elevación en plano escapular con mancuernas"];
+  return [s.fullA, s.fullB, s.fullC].slice(0, count).map((day, index) => {
+    const rotate = (names: string[]) => [...names.slice(index), ...names.slice(0, index)];
+    const chest = slot(rotate(push), sets);
+    if (level === "intermediate") chest.fallbackOnlyAlternatives = ["Flexiones con rodillas apoyadas", "Flexiones en pared"];
+    return {
+      ...day,
+      exercises: [
+        slot(rotate(knee), sets), slot(rotate(hip), sets), chest,
+        slot(rotate(pull), sets), slot(rotate(shoulder), sets),
+        day.exercises[4], slot(["Plancha abdominal", "Plancha lateral", "Plancha con toque de hombro", "Plancha"], 2, true, true),
+      ],
+    };
+  });
+}
+
+export function automaticFourDaySessions(place: WorkoutTemplate["place"], level: WorkoutTemplate["level"], priorities: Set<string>): TemplateDay[] {
+  const s = sessions(place, level);
+  const required = (exercise: TemplateExercise): TemplateExercise => ({ ...exercise, optional: false });
+  const optional = (exercise: TemplateExercise): TemplateExercise => ({ ...exercise, optional: true });
+  const lateral = s.shoulder.exercises[1];
+  const shoulder = {
+    ...s.shoulder.exercises[0],
+    alternatives: [...(s.shoulder.exercises[0].alternatives ?? []), lateral.name, ...(lateral.alternatives ?? [])],
+  };
+  const chosen: TemplateExercise[] = [];
+  if (priorities.has("pectorals")) chosen.push(required(s.chest.exercises[0]));
+  if (priorities.has("lats")) chosen.push(required(s.back.exercises[0]));
+  if (priorities.has("quadriceps")) chosen.push(required(s.legsB.exercises[1]));
+  if (priorities.has("hamstrings")) chosen.push(required(s.legsB.exercises[0]));
+  if (priorities.has("glutes")) chosen.push(required(s.legsA.exercises[3]));
+  if (priorities.has("deltoids")) chosen.push(required(shoulder));
+  if (priorities.has("biceps")) chosen.push(required(s.back.exercises[2]));
+  if (priorities.has("triceps")) chosen.push(required(s.chest.exercises[2]));
+  if (priorities.has("core")) chosen.push(required(s.chest.exercises[3]));
+  const legsOnly = priorities.size === 2 && priorities.has("quadriceps") && priorities.has("hamstrings");
+  const complements = [
+    ...(legsOnly ? [s.legsA.exercises[3]] : []), shoulder, lateral, s.back.exercises[2], s.chest.exercises[2],
+  ].map(optional);
+  const fourth: TemplateDay = {
+    name: chosen.length ? "Prioridades y complementos" : "Hombros y brazos",
+    requiredMovements: [],
+    namedMuscles: chosen.length ? undefined : ["deltoids", "biceps", "triceps"],
+    exercises: chosen.length ? [...chosen, ...complements].slice(0, 4) : [required(shoulder), ...complements.slice(1)],
+  };
+  return [s.chest, s.back, s.legsA, fourth];
 }
 
 const templateDefinitions: WorkoutTemplate[] = [];

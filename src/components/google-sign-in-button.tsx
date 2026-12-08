@@ -3,6 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 
+import { accessFocus } from "@/components/access-layout";
 import { createClient } from "@/lib/supabase/client";
 
 type GoogleSignInButtonProps = {
@@ -53,21 +54,21 @@ export function GoogleSignInButton({ flow, acceptedTerms = true, onStatusChange 
         type="button"
         onClick={handleClick}
         disabled={isSubmitting}
-        className="inline-flex w-full items-center justify-center gap-3 rounded-full border border-[#d5dbd1] bg-white px-5 py-3 text-sm font-semibold text-[#26312c] transition-colors hover:bg-[#f8faf7] disabled:opacity-60"
+        className={`inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-full border border-[#dce6e8] bg-white px-5 text-sm font-semibold text-[#173b44] hover:bg-[#f7faf9] disabled:opacity-60 ${accessFocus}`}
       >
         {isSubmitting ? <LoaderCircle size={18} className="animate-spin" /> : <GoogleMark />}
         {isSubmitting ? "Conectando con Google..." : "Continuar con Google"}
       </button>
-      <div className="mt-5 flex items-center gap-3 text-xs text-[#819078]">
-        <span className="h-px flex-1 bg-[#d9ddd3]" />
+      <div className="mt-5 flex items-center gap-3 text-xs text-[#71858c]">
+        <span className="h-px flex-1 bg-[#e4eceb]" />
         <span>o con tu email</span>
-        <span className="h-px flex-1 bg-[#d9ddd3]" />
+        <span className="h-px flex-1 bg-[#e4eceb]" />
       </div>
     </div>
   );
 }
 
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 48 48" className="size-[18px]">
       <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15Z" />

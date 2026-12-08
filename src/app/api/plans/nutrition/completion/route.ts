@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const completionSchema = z.object({ mealId: z.string().uuid(), completed: z.boolean(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 
@@ -10,6 +11,8 @@ export async function POST(request: Request) {
   const authClient = await createClient();
   const { data: authData } = await authClient.auth.getUser();
   if (!authData.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(authData.user.id);
+  if (denied) return denied;
 
   const parsed = completionSchema.safeParse(await request.json());
   if (!parsed.success) return NextResponse.json({ error: "Invalid meal completion." }, { status: 400 });

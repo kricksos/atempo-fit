@@ -6,7 +6,7 @@ const profile = {
   user_id: "test-user", sex: "male", age: 30, height_cm: 178, current_weight_kg: 80,
   primary_goal: "Ganar masa muscular", experience: "Nunca he entrenado",
   days_per_week: 3, session_duration_minutes: 60, meal_count: 4,
-  training_place: "Casa", training_equipment: ["dumbbell"], restrictions: [], food_restrictions: [],
+  training_place: "Casa", training_equipment: ["dumbbell"], restrictions: [], food_restrictions: [], priorities: [],
 };
 const { originalCatalog, hipExercise } = require("./workout-planner-fixtures.cjs");
 let catalog = originalCatalog;

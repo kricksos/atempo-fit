@@ -15,6 +15,7 @@ export default function PrivacyPage() {
     </LegalSection>
     <LegalSection title="3. Para qué los usamos">
       <LegalList><li>Crear y proteger la cuenta.</li><li>Generar y mostrar planes de entrenamiento y nutrición orientativos.</li><li>Registrar sesiones, medidas y progreso solicitado por el usuario.</li><li>Atender solicitudes, mantener la seguridad y resolver incidencias.</li><li>Medir y mejorar el servicio con analítica no esencial únicamente cuando exista consentimiento.</li></LegalList>
+      <p>Si se activan las mediciones de uso, registrarán el tiempo visible de la web y de los apartados del dashboard junto con identificadores de sesión o apertura y la cuenta, para obtener estadísticas agregadas. No registran el contenido de los planes ni las URL visitadas.</p>
       <p>No vendemos datos ni los usamos para publicidad personalizada invasiva. Atempo Fit no sustituye a profesionales sanitarios.</p>
     </LegalSection>
     <LegalSection title="4. Bases jurídicas y datos de salud">

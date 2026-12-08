@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import Stripe from "stripe";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getProfilePlanFromStripePlan, getStripeClient } from "@/lib/stripe";
+import { getStripeClient } from "@/lib/stripe";
+import { withPremiumGiftOperationLock } from "@/lib/premium-gifts-server";
+import { syncSubscription } from "@/lib/stripe-subscription-sync-server";
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
@@ -46,28 +48,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    const normalizedPlan = getProfilePlanFromStripePlan(plan);
-    const startedAt = new Date();
-    const renewalDate = normalizedPlan === "free" ? null : new Date(startedAt.getTime());
-
-    if (normalizedPlan === "monthly") renewalDate?.setUTCMonth(renewalDate.getUTCMonth() + 1);
-    if (normalizedPlan === "quarterly") renewalDate?.setUTCMonth(renewalDate.getUTCMonth() + 3);
-    if (normalizedPlan === "annual") renewalDate?.setUTCFullYear(renewalDate.getUTCFullYear() + 1);
-
-    const customerId = typeof session.customer === "string" ? session.customer : null;
-    const subscriptionId = typeof session.subscription === "string" ? session.subscription : null;
-    const { error } = await db.from("profiles").update({
-      subscription_plan: normalizedPlan,
-      subscription_status: "active",
-      subscription_started_at: startedAt.toISOString(),
-      subscription_renews_at: renewalDate ? renewalDate.toISOString() : null,
-      subscription_auto_renew: true,
-      stripe_customer_id: customerId,
-      stripe_subscription_id: subscriptionId,
-      updated_at: new Date().toISOString(),
-    }).eq("user_id", userId);
-
-    if (error) {
+    const subscriptionId = typeof session.subscription === "string" ? session.subscription : session.subscription?.id;
+    if (!subscriptionId) return NextResponse.json({ error: "Stripe no ha proporcionado la suscripción." }, { status: 500 });
+    try {
+      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+      if (subscription.metadata.user_id !== userId || subscription.metadata.plan !== plan) {
+        throw new Error("Los datos de la suscripción no coinciden con la sesión.");
+      }
+      const { data: target, error: targetError } = await db.auth.admin.getUserById(userId);
+      const deletedUser = !target.user && targetError?.status === 404;
+      if (targetError && !deletedUser) throw targetError;
+      if (!deletedUser || !["canceled", "incomplete_expired"].includes(subscription.status)) {
+        await withPremiumGiftOperationLock(userId, async () => {
+          const current = await stripe.subscriptions.retrieve(subscriptionId);
+          if (current.metadata.user_id !== userId || current.metadata.plan !== plan) {
+            throw new Error("Los datos de la suscripción no coinciden con la sesión.");
+          }
+          await syncSubscription(current, userId, stripe, false, true);
+        });
+      }
+    } catch (error) {
       console.error("Unable to update user subscription from Stripe webhook", error);
       return NextResponse.json({ ok: false }, { status: 500 });
     }
@@ -75,33 +75,27 @@ export async function POST(request: Request) {
 
   if (event.type === "customer.subscription.deleted" || event.type === "customer.subscription.updated") {
     const subscription = event.data.object as Stripe.Subscription;
-    const currentStatus = subscription.status;
     const userId = typeof subscription.metadata?.user_id === "string" ? subscription.metadata.user_id : null;
 
     if (!userId) {
       return NextResponse.json({ ok: true });
     }
 
-    const db = createAdminClient();
-    const plan = typeof subscription.metadata?.plan === "string" ? subscription.metadata.plan : null;
-    const normalizedPlan = getProfilePlanFromStripePlan(plan ?? "free");
-    const currentPeriodEnd = (subscription as unknown as { current_period_end?: number | null }).current_period_end;
-    const periodEnd = typeof currentPeriodEnd === "number"
-      ? new Date(currentPeriodEnd * 1000).toISOString()
-      : undefined;
-    const isDeleted = event.type === "customer.subscription.deleted";
-
-    const { error: subscriptionUpdateError } = await db.from("profiles").update({
-      subscription_plan: isDeleted ? "free" : normalizedPlan,
-      subscription_status: isDeleted ? "cancelled" : currentStatus === "active" ? "active" : "cancelled",
-      ...(periodEnd ? { subscription_renews_at: periodEnd } : {}),
-      subscription_auto_renew: !isDeleted && !subscription.cancel_at_period_end && currentStatus === "active",
-      stripe_customer_id: typeof subscription.customer === "string" ? subscription.customer : undefined,
-      stripe_subscription_id: isDeleted ? null : subscription.id,
-      updated_at: new Date().toISOString(),
-    }).eq("user_id", userId);
-    if (subscriptionUpdateError) {
-      console.error("Unable to sync subscription update from Stripe webhook", subscriptionUpdateError);
+    try {
+      const latest = await stripe.subscriptions.retrieve(subscription.id);
+      if (latest.metadata.user_id !== userId) throw new Error("La suscripción no corresponde al usuario del evento.");
+      const { data: target, error: targetError } = await db.auth.admin.getUserById(userId);
+      const deletedUser = !target.user && targetError?.status === 404;
+      if (targetError && !deletedUser) throw targetError;
+      if (!deletedUser || !["canceled", "incomplete_expired"].includes(latest.status)) {
+        await withPremiumGiftOperationLock(userId, async () => {
+          const current = await stripe.subscriptions.retrieve(subscription.id);
+          if (current.metadata.user_id !== userId) throw new Error("La suscripción no corresponde al usuario del evento.");
+          await syncSubscription(current, userId, stripe, current.status === "canceled");
+        });
+      }
+    } catch (error) {
+      console.error("Unable to sync subscription update from Stripe webhook", error);
       return NextResponse.json({ ok: false }, { status: 500 });
     }
   }

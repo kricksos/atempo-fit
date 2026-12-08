@@ -4,6 +4,7 @@ import { z } from "zod";
 import { foodAllowedForPlan } from "@/lib/food-restrictions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const itemSchema = z.object({
   foodId: z.string().uuid(),
@@ -23,6 +24,8 @@ export async function POST(request: Request) {
   const authClient = await createClient();
   const { data: auth } = await authClient.auth.getUser();
   if (!auth.user) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  const denied = await requirePremiumApi(auth.user.id);
+  if (denied) return denied;
   const parsed = payloadSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Revisa las comidas y alimentos de la dieta." }, { status: 400 });
 

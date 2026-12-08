@@ -66,12 +66,13 @@ export function AdminUserForm({
         primaryGoal: goal,
         dietPreference: diet,
         targetWeightKg: parsedTarget,
-        ...(canEditSubscription ? { subscriptionPlan, subscriptionStatus: "active" } : {}),
+        ...(canEditSubscription && subscriptionPlan !== initialPlan ? { subscriptionPlan, subscriptionStatus: "active" } : {}),
       }),
     });
     setIsSaving(false);
     if (!response.ok) {
-      setError("No hemos podido guardar los cambios.");
+      const payload = await response.json() as { error?: string };
+      setError(payload.error ?? "No hemos podido guardar los cambios.");
       return;
     }
     setMessage("Perfil actualizado correctamente.");

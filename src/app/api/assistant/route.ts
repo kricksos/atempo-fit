@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { getPremiumAccess } from "@/lib/premium-access-server";
 
 const requestSchema = z.object({
   message: z.string().trim().min(1).max(1200),
@@ -20,11 +21,18 @@ export async function POST(request: Request) {
   if (!parsed.success) return Response.json({ error: "Escribe una pregunta válida para el asistente." }, { status: 400 });
 
   const db = createAdminClient();
+  let premiumAccess: boolean;
+  try {
+    premiumAccess = await getPremiumAccess(auth.user.id);
+  } catch (error) {
+    console.error("No se pudo comprobar el acceso Premium del asistente", error);
+    return Response.json({ error: "No hemos podido comprobar tu suscripción. Inténtalo de nuevo." }, { status: 503 });
+  }
   const [{ data: profile }, { data: workoutPlan }, { data: nutritionPlan }, { data: measurements }] = await Promise.all([
     db.from("profiles").select("name, primary_goal, experience, daily_activity, sleep_hours, stress_level, food_restrictions, motivation").eq("user_id", auth.user.id).maybeSingle(),
     db.from("workout_plans").select("name, description").eq("user_id", auth.user.id).eq("active", true).maybeSingle(),
-    db.from("nutrition_plans").select("name").eq("user_id", auth.user.id).eq("active", true).maybeSingle(),
-    db.from("body_measurements").select("measured_at, weight_kg, waist_cm, chest_cm, arm_cm, thigh_cm").eq("user_id", auth.user.id).order("measured_at", { ascending: false }).limit(3),
+    premiumAccess ? db.from("nutrition_plans").select("name").eq("user_id", auth.user.id).eq("active", true).maybeSingle() : Promise.resolve({ data: null }),
+    premiumAccess ? db.from("body_measurements").select("measured_at, weight_kg, waist_cm, chest_cm, arm_cm, thigh_cm").eq("user_id", auth.user.id).order("measured_at", { ascending: false }).limit(3) : Promise.resolve({ data: null }),
   ]);
 
   const dietaryRestrictions = Array.isArray(profile?.food_restrictions) ? profile.food_restrictions : [];

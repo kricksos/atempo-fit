@@ -26,15 +26,27 @@ export async function POST(request: Request) {
       .update({ status: "completed", completed_at: new Date().toISOString() })
       .eq("session_token_hash", sessionTokenHash)
       .eq("status", "active")
+      .gt("expires_at", new Date().toISOString())
       .select("id")
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
       return NextResponse.json({ error: "Unable to complete onboarding session." }, { status: 500 });
+    }
+    if (!data) {
+      const { data: completed, error: readError } = await supabase.from("onboarding_sessions")
+        .select("id")
+        .eq("session_token_hash", sessionTokenHash)
+        .in("status", ["completed", "converted"])
+        .gt("expires_at", new Date().toISOString())
+        .maybeSingle();
+      if (readError) return NextResponse.json({ error: "Unable to check onboarding session." }, { status: 500 });
+      if (!completed) return NextResponse.json({ error: "Onboarding session is invalid or expired." }, { status: 401 });
     }
 
     return NextResponse.json({ completed: true });
-  } catch {
-    return NextResponse.json({ error: "Supabase server credentials are not configured." }, { status: 503 });
+  } catch (error) {
+    console.error("Unable to complete onboarding session", error);
+    return NextResponse.json({ error: "Unable to complete onboarding session." }, { status: 503 });
   }
 }

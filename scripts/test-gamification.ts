@@ -1,3 +1,8 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { AchievementsPreview } from "../src/app/preview-logros/preview";
+import { AchievementsWorkspace } from "../src/components/achievements-workspace";
 import { computeGamification, computeStreaks, levelForXp } from "../src/features/gamification/xp";
 
 let passed = 0;
@@ -35,6 +40,27 @@ console.log("\n=== computeGamification ===");
   assert("desbloquea el logro de racha de 7 d\u00edas", result.achievements.find((a) => a.id === "streak_7")?.unlocked === true);
   assert("no desbloquea el de 30 entrenamientos todav\u00eda", result.achievements.find((a) => a.id === "thirty_workouts")?.unlocked === false);
   console.log("  nivel resultante:", result.level, "xp:", result.xp);
+}
+
+console.log("\n=== vista previa de logros ===");
+{
+  const markup = renderToStaticMarkup(React.createElement(AchievementsPreview));
+  const groups = [...markup.matchAll(/<details\b[\s\S]*?<\/details>/g)].map((match) => match[0]);
+  assert("muestra seis grupos de logros", groups.length === 6, groups.length);
+  assert("incluye los 26 logros", (markup.match(/<article\b/g) ?? []).length === 26);
+  const tracking = groups.find((group) => group.includes("Registrar peso 7 veces"));
+  assert("ordena seguimiento por hitos 7, 14 y 30", tracking !== undefined && tracking.indexOf("Registrar peso 7 veces") < tracking.indexOf("14 registros de seguimiento") && tracking.indexOf("14 registros de seguimiento") < tracking.indexOf("Registrar peso 30 veces"));
+}
+
+console.log("\n=== logros reales ===");
+{
+  const summary = { ...computeGamification({ workoutSessionsCount: 0, measurementsCount: 0, bestStreak: 0, weightDeltaKg: null }), currentStreak: 0, bestStreak: 0 };
+  const markup = renderToStaticMarkup(React.createElement(AchievementsWorkspace, { summary }));
+  assert("muestra la puntuación y los logros recibidos", markup.includes(`${summary.xp} XP en total`) && markup.includes(`/ ${summary.achievements.length}`));
+  assert("no muestra controles ni avisos de la vista de ejemplo", !markup.includes("Datos ficticios") && !markup.includes("Con actividad"));
+  const maximum = { ...computeGamification({ workoutSessionsCount: 200, measurementsCount: 0, bestStreak: 0, weightDeltaKg: null }), currentStreak: 0, bestStreak: 0 };
+  const maxMarkup = renderToStaticMarkup(React.createElement(AchievementsWorkspace, { summary: maximum }));
+  assert("muestra el nivel máximo sin un siguiente nivel inexistente", maxMarkup.includes("Nivel máximo") && !maxMarkup.includes("Progreso al nivel 11"));
 }
 
 console.log(`\n${passed} pruebas OK, ${failed} fallidas.\n`);

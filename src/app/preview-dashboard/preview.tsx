@@ -60,6 +60,7 @@ export function DashboardDesignPreview({ colorStudy = false }: { colorStudy?: bo
       </div>
       {notice && <p role="status" className="mt-4 rounded-xl border border-[#d5e6ca] bg-[#edf6e4] px-4 py-3 text-sm text-[#3e613b]">{notice}</p>}
       <DashboardTabs
+        premiumAccess
         overview={<><div className="grid gap-4 lg:grid-cols-[1.4fr_0.8fr]"><NextStepPanel {...nextStep} />{activityCard}</div><div className="mt-4 grid gap-4 md:grid-cols-2">{nutritionCard}{progressCard}</div></>}
         trainingStep={<NextStepPanel {...nextStep} compact />}
         reviewNotice={reviewPending ? <PlanReviewNotice message={review.planReviewMessage} href={review.planReviewHref} action={review.planReviewAction} /> : null}

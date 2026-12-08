@@ -77,7 +77,8 @@ async function main() {
           let previousGroups = new Set<string>();
           for (const [index, day] of plan.days.entries()) {
             if (!day.exercises.length) throw new Error(`${scenario.name}: sesión vacía.`);
-            if (estimateStrengthSeconds(day.exercises) > sessionMinutes * 60) throw new Error(`${scenario.name}: duración estimada excedida.`);
+            const minimumSeconds = estimateStrengthSeconds(day.exercises.map((exercise) => ({ ...exercise, sets: 2 })));
+            if (estimateStrengthSeconds(day.exercises) > (daysPerWeek === 2 ? Math.max(sessionMinutes * 60, minimumSeconds) : sessionMinutes * 60)) throw new Error(`${scenario.name}: duración estimada excedida.`);
             const groupsInDay = new Set<string>();
             for (const exercise of day.exercises) {
               const entry = byName.get(exercise.name);

@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, LoaderCircle, Mail, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, Mail } from "lucide-react";
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
+import { AccessLayout, AccessPasswordField, accessField, accessPrimary, accessTextLink } from "@/components/access-layout";
 import { createClient } from "@/lib/supabase/client";
 
 export default function RegisterPage() {
@@ -14,6 +15,8 @@ export default function RegisterPage() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [accountCreated, setAccountCreated] = useState(false);
+  const [registrationUnconfirmed, setRegistrationUnconfirmed] = useState(false);
+  const [bindingWarning, setBindingWarning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -26,77 +29,86 @@ export default function RegisterPage() {
     setIsSubmitting(true);
     setStatus(null);
 
-    const supabase = createClient();
     const onboardingToken = window.sessionStorage.getItem("momentum_onboarding_token") ?? window.localStorage.getItem("momentum_onboarding_token");
     const confirmationUrl = new URL("/auth/callback", window.location.origin);
     if (onboardingToken) confirmationUrl.searchParams.set("onboarding_token", onboardingToken);
-    const { data: signUpData, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { name, accepted_terms: true, consent_version: "1.0", consent_language: "es" },
-        emailRedirectTo: confirmationUrl.toString(),
-      },
-    });
-
-    setIsSubmitting(false);
-    if (error) {
-      setStatus("No hemos podido crear tu cuenta. Comprueba los datos e inténtalo de nuevo.");
+    let signUpData;
+    try {
+      const result = await createClient().auth.signUp({
+        email,
+        password,
+        options: {
+          data: { name, accepted_terms: true, consent_version: "1.0", consent_language: "es" },
+          emailRedirectTo: confirmationUrl.toString(),
+        },
+      });
+      if (result.error) {
+        const statusCode = result.error.status;
+        if (statusCode === undefined || statusCode === 0 || statusCode === 408 || statusCode >= 500) {
+          setRegistrationUnconfirmed(true);
+          setStatus("No hemos podido confirmar si se ha creado tu cuenta. Revisa tu correo y prueba a iniciar sesión antes de intentar registrarte de nuevo.");
+        } else {
+          setStatus("No hemos podido crear tu cuenta. Comprueba los datos e inténtalo de nuevo.");
+        }
+        setIsSubmitting(false);
+        return;
+      }
+      signUpData = result.data;
+    } catch (error) {
+      console.error("Unable to confirm registration", error);
+      setRegistrationUnconfirmed(true);
+      setStatus("No hemos podido confirmar si se ha creado tu cuenta. Revisa tu correo y prueba a iniciar sesión antes de intentar registrarte de nuevo.");
+      setIsSubmitting(false);
       return;
     }
 
     if (onboardingToken && signUpData.user?.id) {
-      await fetch("/api/onboarding/bind", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionToken: onboardingToken, userId: signUpData.user.id }),
-      });
+      try {
+        const response = await fetch("/api/onboarding/bind", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionToken: onboardingToken, userId: signUpData.user.id }),
+        });
+        if (!response.ok) {
+          console.error("Unable to bind onboarding after registration", response.status);
+          setBindingWarning(true);
+        }
+      } catch (error) {
+        console.error("Unable to confirm onboarding binding", error);
+        setBindingWarning(true);
+      }
     }
 
     setAccountCreated(true);
     setStatus("Cuenta creada correctamente.");
+    setIsSubmitting(false);
   }
 
   return (
-    <main className="app-canvas min-h-screen bg-[#f4f1e9] px-5 py-6 text-[#18231f] sm:px-8 sm:py-8">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] max-w-5xl flex-col">
-        <header><Link href="/" className="flex items-center gap-3" aria-label="Volver a Atempo Fit"><span className="grid size-10 place-items-center rounded-xl bg-[#18231f] text-[#d7f36b]"><Sparkles size={18} /></span><span className="font-semibold">Atempo Fit</span></Link></header>
-        <section className="grid flex-1 items-center gap-14 py-14 lg:grid-cols-[0.9fr_1.1fr]">
-          <div><p className="text-sm font-semibold uppercase tracking-[0.16em] text-[#819078]">Tu planificación te espera</p><h1 className="mt-5 text-5xl font-semibold leading-[0.98] tracking-[-0.07em] sm:text-7xl">Guarda tu punto de partida.</h1><p className="mt-6 max-w-lg text-lg leading-8 text-[#68736b]">Crea tu cuenta gratuita para conservar tu propuesta y empezar a registrar tu progreso.</p></div>
-          {accountCreated ? (
-            <section className="rounded-[2rem] border border-[#d3dbcf] bg-[#f8f7f1] p-6 shadow-[0_24px_70px_rgba(50,65,49,0.09)] sm:p-8">
-              <div className="inline-flex rounded-full bg-[#e7f5b4] p-3 text-[#2f4a16]"><Mail size={20} /></div>
-              <h2 className="mt-6 text-2xl font-semibold tracking-[-0.04em]">Confirma tu correo</h2>
-              <p className="mt-4 text-base leading-7 text-[#68736b]">Hemos enviado un enlace de confirmación a <strong className="break-all text-[#18231f]">{email}</strong>.</p>
-              <div className="mt-6 rounded-2xl border border-[#d3dbcf] bg-white/70 p-4">
-                <div className="flex items-start gap-3">
-                  <CheckCircle2 className="mt-0.5 shrink-0 text-[#72873f]" size={19} />
-                  <p className="text-sm leading-6 text-[#59645e]">Abre el enlace desde el mismo dispositivo. Cuando confirmes el correo, podrás iniciar sesión y acceder a tu perfil.</p>
-                </div>
-              </div>
-              <Link href="/login" className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#18231f] px-6 py-3.5 text-sm font-semibold text-[#f6f4ed]">Ir al login <ArrowRight size={17} /></Link>
-              <p className="mt-4 text-center text-xs leading-5 text-[#819078]">Si no lo encuentras, revisa la carpeta de spam.</p>
-            </section>
-          ) : (
-            <form onSubmit={handleSubmit} className="rounded-[2rem] border border-[#d3dbcf] bg-[#f8f7f1] p-6 shadow-[0_24px_70px_rgba(50,65,49,0.09)] sm:p-8">
-              <h2 className="text-2xl font-semibold tracking-[-0.04em]">Crear cuenta gratuita</h2>
-              <label className="mt-6 flex gap-3 text-sm leading-6 text-[#68736b]">
-                <input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} className="mt-1 size-4 accent-[#72873f]" />
-                Acepto la política de privacidad y los términos de Atempo Fit.
-              </label>
-              <GoogleSignInButton flow="signup" acceptedTerms={acceptedTerms} onStatusChange={setStatus} />
-              {status && <p className="mt-4 text-sm font-medium text-[#60703d]">{status}</p>}
-              <div className="mt-7 space-y-4">
-                <label className="block text-sm font-medium">Nombre<input required value={name} onChange={(event) => setName(event.target.value)} className="mt-2 w-full rounded-xl border border-[#cfd7c8] bg-white/60 px-4 py-3 outline-none focus:border-[#72873f]" /></label>
-                <label className="block text-sm font-medium">Email<input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-2 w-full rounded-xl border border-[#cfd7c8] bg-white/60 px-4 py-3 outline-none focus:border-[#72873f]" /></label>
-                <label className="block text-sm font-medium">Contraseña<input required minLength={8} type="password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-[#cfd7c8] bg-white/60 px-4 py-3 outline-none focus:border-[#72873f]" /></label>
-              </div>
-              <button type="submit" disabled={isSubmitting} className="mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#18231f] px-6 py-3.5 text-sm font-semibold text-[#f6f4ed] disabled:opacity-50">{isSubmitting ? <LoaderCircle size={17} className="animate-spin" /> : <>Crear mi cuenta <ArrowRight size={17} /></>}</button>
-            </form>
-          )}
-        </section>
-      </div>
-          <p className="border-t border-[#d9ddd3] py-5 text-center text-xs leading-5 text-[#819078]">Consulta también el <Link href="/health-safety" className="underline">aviso de salud y seguridad</Link> antes de utilizar las recomendaciones.</p>
-    </main>
+    <AccessLayout eyebrow="Tu espacio personal" title="Empezamos contigo." description="Crea tu cuenta para guardar tu propuesta y registrar tu progreso." footer={<p className="border-t border-[#dce7e6] py-5 text-center text-xs leading-5 text-[#71858c]">Consulta también el <Link href="/health-safety" className={accessTextLink}>aviso de salud y seguridad</Link> antes de utilizar las recomendaciones.</p>}>
+      {accountCreated ? <section aria-live="polite">
+        <span className="grid size-12 place-items-center rounded-2xl bg-[#e7f6f3] text-[#08786f]"><Mail size={21} aria-hidden="true" /></span>
+        <h2 className="mt-5 text-2xl font-semibold tracking-tight">Confirma tu correo</h2>
+        <p className="mt-3 text-sm leading-6 text-[#647b82]">Hemos enviado un enlace de confirmación a <strong className="break-all text-[#172f3b]">{email}</strong>.</p>
+        <p className="mt-4 flex gap-2 rounded-xl bg-[#f1f8f6] p-4 text-sm leading-6 text-[#315d5a]"><CheckCircle2 size={18} className="mt-0.5 shrink-0" aria-hidden="true" /> Abre el enlace desde el mismo dispositivo. Cuando confirmes el correo, podrás iniciar sesión y acceder a tu perfil.</p>
+        {bindingWarning && <p role="status" className="mt-4 text-sm leading-6 text-[#815c32]">No hemos podido confirmar la vinculación de tu cuestionario. Abre el enlace del correo para volver a intentarlo.</p>}
+        <Link href="/login" className={`mt-6 ${accessPrimary}`}>Ir al inicio de sesión <ArrowRight size={17} aria-hidden="true" /></Link>
+        <p className="mt-4 text-center text-xs leading-5 text-[#71858c]">Si no lo encuentras, revisa la carpeta de spam.</p>
+      </section> : <>
+        <h2 className="text-2xl font-semibold tracking-tight">Crear cuenta gratuita</h2>
+        <p className="mt-2 text-sm leading-6 text-[#71858c]">Elige cómo quieres continuar.</p>
+        <GoogleSignInButton flow="signup" acceptedTerms={acceptedTerms} onStatusChange={setStatus} />
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <label className="block text-sm font-semibold">Nombre<input required autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Tu nombre" className={accessField} /></label>
+          <label className="block text-sm font-semibold">Email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@email.com" className={accessField} /></label>
+          <AccessPasswordField value={password} onChange={setPassword} newPassword minLength={8} />
+          <label className="flex items-start gap-3 text-sm leading-6 text-[#647b82]"><input type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#08786f]" /><span>Acepto la <Link href="/privacy" className={accessTextLink}>política de privacidad</Link> y los <Link href="/terms" className={accessTextLink}>términos de uso</Link>.</span></label>
+          {status && <p role="status" className="rounded-xl border border-[#d6e8e3] bg-[#f1f8f6] px-4 py-3 text-sm leading-6 text-[#315d5a]">{status}</p>}
+          {registrationUnconfirmed && <p className="text-sm leading-6 text-[#71858c]">Si no llega el correo y no puedes acceder, recarga la página para volver a intentarlo.</p>}
+          <button type="submit" disabled={isSubmitting || registrationUnconfirmed} className={accessPrimary}>{isSubmitting ? <LoaderCircle size={17} className="animate-spin" /> : <>Crear mi cuenta <ArrowRight size={17} aria-hidden="true" /></>}</button>
+        </form>
+        <div className="mt-5 text-center text-sm text-[#647b82]"><Link href="/login" className={`inline-flex items-center gap-2 ${accessTextLink}`}><ArrowLeft size={16} aria-hidden="true" /> Volver al inicio de sesión</Link></div>
+      </>}
+    </AccessLayout>
   );
 }
