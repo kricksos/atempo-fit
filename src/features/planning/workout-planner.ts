@@ -932,7 +932,7 @@ function planAvailableSessions(
   let result: ReturnType<typeof build> = null;
   let bestScore = Number.POSITIVE_INFINITY;
   const minimums = requestedSeconds >= 25 * 60 ? [3, 2, 1] : [2, 1];
-  for (let dayCount = count; dayCount >= 2; dayCount--) {
+  for (let dayCount = count; dayCount >= 2 && result === null; dayCount--) {
     for (const minimum of minimums) {
       for (let offset = 0; offset < dayCount; offset++) {
         const proposal = build(dayCount, minimum, offset);
@@ -957,7 +957,6 @@ function planAvailableSessions(
         }
       }
     }
-    if (result) break;
   }
   if (!result) {
     throw new PlanningAvailabilityError("No hay ejercicios compatibles que quepan en el tiempo indicado. Revisa tu disponibilidad y consulta a un profesional antes de entrenar.");
