@@ -17,6 +17,19 @@ const jobs = [
   { id: "dumbbell-bench-press", file: "dumbbell-bench-press.png", top: 145, height: 720, halfWidth: 768, mask: false, extendEdges: true },
   { id: "raised-cable-row", file: "raised-cable-row.png", top: 0, height: 887, halfWidth: 887, mask: false },
   { id: "cable-external-rotation", file: "external-rotation.png", top: 1117, height: 419, halfWidth: 512, mask: false },
+  { id: "thigh-supported-dumbbell-row", file: "thigh-supported-dumbbell-row.png", top: 150, height: 680, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "backpack-front-squat", file: "backpack-front-squat.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "backpack-romanian-deadlift", file: "backpack-romanian-deadlift.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-jug-squat", file: "water-jug-squat.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-jug-hip-hinge", file: "water-jug-hip-hinge.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-jug-thigh-supported-row", file: "water-jug-thigh-supported-row.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-bottle-curl", file: "water-bottle-curl.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-bottle-floor-press", file: "water-bottle-floor-press.png", top: 180, height: 580, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-bottle-shoulder-press", file: "water-bottle-shoulder-press.png", top: 0, height: 920, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "water-bottle-triceps-extension", file: "water-bottle-triceps-extension.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "backpack-reverse-lunge", file: "backpack-reverse-lunge.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "backpack-glute-bridge", file: "backpack-glute-bridge.png", top: 180, height: 580, halfWidth: 768, mask: false, extendEdges: true },
+  { id: "backpack-calf-raise", file: "backpack-calf-raise.png", top: 0, height: 900, halfWidth: 768, mask: false, extendEdges: true },
 ];
 
 const ids = Object.values(released).map((entry) => entry.id).sort();

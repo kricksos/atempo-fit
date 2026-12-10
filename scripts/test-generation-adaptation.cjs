@@ -9,9 +9,11 @@ const profile = {
   training_place: "Casa", training_equipment: ["dumbbell"], restrictions: [], food_restrictions: [],
 };
 const { originalCatalog, hipExercise } = require("./workout-planner-fixtures.cjs");
+const { generateInitialPlan, parsePlanningProfile } = require("../src/features/planning/engine.ts");
 let catalog = originalCatalog;
 let mode = "";
 let sequence = 0;
+let publication = "published";
 const writes = [];
 class Query {
   constructor(table) { this.table = table; this.operation = "read"; this.fields = ""; }
@@ -39,8 +41,11 @@ class Query {
 const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "test-user", email: "test@example.invalid" } } }) } }) };
-  if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({ from: (table) => new Query(table) }) };
-  if (request === "@/lib/exercise-catalog") return { getPlanningExerciseCatalog: async () => catalog };
+  if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({
+    from: (table) => new Query(table),
+    rpc: async (name, values) => { writes.push({ table: name, operation: "rpc", values }); return { data: publication, error: null }; },
+  }) };
+  if (request === "@/lib/exercise-catalog") return { getPlanningExerciseCatalog: async () => catalog.map((exercise) => ({ ...exercise, id: exercise.name })) };
   if (request === "@/lib/admin-access") return { isAdminUser: () => true };
   return originalLoad.call(this, request, parent, isMain);
 };
@@ -56,6 +61,24 @@ async function submit(body) {
   const request = new Request("http://localhost/test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const response = await routes[mode](request, { params: Promise.resolve({ userId: "test-user" }) });
   return { status: response.status, data: await response.json() };
+}
+function savedWorkout() {
+  if (mode === "review") {
+    const workout = writes.find((item) => item.table === "publish_checkin").values.p_workout;
+    return {
+      adaptations: workout.adaptations,
+      days: workout.days.map((day) => day.exercises.map((item) => ({
+        name: item.exercise_id, sets: item.sets, repetitions: item.repetitions, restSeconds: item.restSeconds,
+      }))),
+    };
+  }
+  const version = writes.find((item) => item.table === "workout_plan_versions" && item.operation === "insert");
+  return {
+    adaptations: version.values.profile_snapshot.workout_adaptations,
+    days: writes.filter((item) => item.table === "workout_exercises" && item.operation === "insert").map((day) => day.values.map((item) => ({
+      name: item.exercise_id, sets: item.sets, repetitions: item.repetitions, restSeconds: item.rest_seconds,
+    }))),
+  };
 }
 async function main() {
   for (mode of Object.keys(routes)) {
@@ -73,6 +96,12 @@ async function main() {
     assert.equal(invalid.status, 400, mode);
     assert.equal(writes.length, 0, `${mode}: un token inválido no debe activar nada`);
 
+    catalog = [];
+    const emptyCatalog = await submit(body);
+    assert.equal(emptyCatalog.status, 400, `${mode}: no debe generar una rutina sin catálogo`);
+    assert.match(emptyCatalog.data.error, /catálogo/);
+    assert.equal(writes.length, 0, `${mode}: un catálogo vacío no debe activar nada`);
+
     catalog = originalCatalog.filter((exercise) => exercise.primaryMuscle !== "lats");
     const changed = await submit({ ...body, adaptationToken: first.data.adaptationToken });
     assert.equal(changed.status, 409, mode);
@@ -89,18 +118,19 @@ async function main() {
     const accepted = await submit({ ...body, adaptationToken: first.data.adaptationToken });
     assert.equal(accepted.status, 200, mode);
     assert.deepEqual(accepted.data.adaptations, first.data.adaptations, mode);
-    const version = writes.find((item) => item.table === "workout_plan_versions" && item.operation === "insert");
-    assert.deepEqual(version.values.profile_snapshot.workout_adaptations, first.data.adaptations, mode);
-    assert.equal(writes.filter((item) => item.table === "workout_days" && item.operation === "insert").length, 2, mode);
-    assert.ok(writes.filter((item) => item.table === "workout_exercises" && item.operation === "insert").flatMap((item) => item.values).length > 0, mode);
+    assert.deepEqual(savedWorkout().adaptations, first.data.adaptations, mode);
+    assert.equal(savedWorkout().days.length, 2, mode);
+    assert.ok(savedWorkout().days.flat().length > 0, mode);
+    if (mode === "review") assert.ok(writes.every((item) => item.table === "publish_checkin"), "La revisión usa una sola transacción");
 
     writes.length = 0;
     catalog = [...originalCatalog, hipExercise];
-    const full = await submit(body);
+    const fullPreview = await submit(body);
+    assert.equal(fullPreview.status, 409, mode);
+    assert.ok(fullPreview.data.adaptations.every((item) => item.kind === "review"), mode);
+    const full = await submit({ ...body, adaptationToken: fullPreview.data.adaptationToken });
     assert.equal(full.status, 200, mode);
-    assert.notEqual(full.data.action, "adaptation_required", mode);
-    assert.deepEqual(full.data.adaptations, [], mode);
-    assert.ok(writes.filter((item) => item.table === "workout_exercises" && item.operation === "insert").flatMap((item) => item.values).length > 0, mode);
+    assert.ok(savedWorkout().days.flat().length > 0, mode);
 
     writes.length = 0;
     profile.session_duration_minutes = 30;
@@ -112,42 +142,63 @@ async function main() {
     const confirmedShort = await submit({ ...body, adaptationToken: short.data.adaptationToken });
     assert.equal(confirmedShort.status, 200, mode);
     assert.deepEqual(confirmedShort.data.adaptations, short.data.adaptations, mode);
-    assert.deepEqual(writes.find((item) => item.table === "workout_plan_versions" && item.operation === "insert").values.profile_snapshot.workout_adaptations, short.data.adaptations, mode);
+    assert.deepEqual(savedWorkout().adaptations, short.data.adaptations, mode);
     profile.session_duration_minutes = 60;
-  }
-  const template = require("../src/lib/workout-templates.ts").workoutTemplates.find((item) => item.id === "estudio-arazi-gimnasio-avanzado-4");
-  const { continuityOptions, techniqueOptions } = require("../src/lib/training-experience.ts");
-  Object.assign(profile, {
-    experience: "Entre 3 y 5 años", training_continuity: continuityOptions[0], training_technique: techniqueOptions[0],
-    training_place: "Gimnasio", days_per_week: 4, session_duration_minutes: 60, restrictions: [],
-  });
-  const names = [...new Set(template.days.flatMap((day) => day.exercises.map((item) => item.name)))];
-  catalog = names.map((name) => ({ name, primaryMuscle: "quadriceps", muscleGroups: ["quadriceps"], restrictions: [], equipment: [], difficulty: "intermediate", hasTrustedMedia: true }));
-  for (mode of Object.keys(routes)) {
+
     writes.length = 0;
-    const body = mode === "admin" ? { type: "workout" } : {};
-    const proposed = await submit(body);
-    assert.equal(proposed.status, 409, mode);
-    assert.equal(proposed.data.structure, template.name, mode);
-    assert.deepEqual(proposed.data.days.map((day) => day.exercises.map((item) => item.name)), template.days.map((day) => day.exercises.map((item) => item.name)), mode);
-    assert.ok(proposed.data.adaptations.some((item) => item.kind === "review" && item.reasons.some((reason) => reason.includes("10.7717/peerj.10537"))), mode);
-    assert.equal(writes.length, 0, mode);
-    const originalName = template.name;
-    template.name = `${originalName} modificada`;
-    const renamed = await submit({ ...body, adaptationToken: proposed.data.adaptationToken });
-    assert.equal(renamed.status, 409, mode);
-    assert.notEqual(renamed.data.adaptationToken, proposed.data.adaptationToken, mode);
-    assert.equal(writes.length, 0, mode);
-    template.name = originalName;
-    const accepted = await submit({ ...body, adaptationToken: proposed.data.adaptationToken });
-    assert.equal(accepted.status, 200, mode);
-    const version = writes.find((item) => item.table === "workout_plan_versions" && item.operation === "insert");
-    assert.deepEqual(version.values.profile_snapshot.workout_adaptations, proposed.data.adaptations, mode);
-    const savedExercises = writes.filter((item) => item.table === "workout_exercises" && item.operation === "insert").map((item) => item.values);
-    assert.deepEqual(savedExercises.map((day) => day.map((item) => ({
-      name: item.exercise_id, sets: item.sets, repetitions: item.repetitions, restSeconds: item.rest_seconds,
-    }))), proposed.data.days.map((day) => day.exercises), mode);
+    profile.restrictions = ["shoulder_injury"];
+    catalog = [...originalCatalog, hipExercise];
+    const injuryPreview = await submit(body);
+    assert.equal(injuryPreview.status, 409, `${mode}: la propuesta requiere confirmación también con lesiones`);
+    assert.ok(injuryPreview.data.adaptations.some((item) => item.kind === "review" &&
+      item.reasons.some((reason) => reason.includes("por debajo del tiempo"))), mode);
+    assert.ok(injuryPreview.data.adaptations.some((item) => item.kind === "review" &&
+      item.reasons.some((reason) => reason.includes("series"))), mode);
+    assert.equal(writes.length, 0, `${mode}: no debe publicar antes de confirmar la carga`);
+    const injury = await submit({ ...body, adaptationToken: injuryPreview.data.adaptationToken });
+    assert.equal(injury.status, 200, mode);
+    assert.ok(injury.data.adaptations.some((item) => item.kind === "review"), mode);
+    assert.deepEqual(savedWorkout().adaptations, injury.data.adaptations, mode);
+    assert.ok(savedWorkout().days.flat().length > 0, mode);
+    const expectedDays = generateInitialPlan(parsePlanningProfile(profile), catalog, { allowAdaptation: true }).days;
+    assert.deepEqual(savedWorkout().days, expectedDays.map((day) => day.exercises), `${mode}: debe conservar el orden generado`);
+    if (mode !== "review") for (const write of writes.filter((item) => item.table === "workout_exercises" && item.operation === "insert")) {
+      assert.deepEqual(write.values.map((item) => item.order_number), write.values.map((_, index) => index + 1), mode);
+    }
+    writes.length = 0;
+    profile.session_duration_minutes = 30;
+    catalog = [originalCatalog[0], originalCatalog[6]];
+    const lightInjury = await submit(body);
+    assert.equal(lightInjury.status, 409, `${mode}: una cobertura incompleta y sesiones repetidas requieren revisión`);
+    assert.ok(lightInjury.data.adaptations.some((item) => item.kind === "coverage"), mode);
+    assert.ok(lightInjury.data.adaptations.some((item) => item.kind === "review" &&
+      item.reasons.some((reason) => reason.includes("sesiones consecutivas comparten"))), mode);
+    assert.equal(writes.length, 0, `${mode}: no debe publicar una propuesta incompleta sin revisión`);
+    assert.equal((await submit({ ...body, adaptationToken: lightInjury.data.adaptationToken })).status, 200, mode);
+    profile.session_duration_minutes = 60;
+    profile.restrictions = [];
+
+    writes.length = 0;
+    profile.days_per_week = 5;
+    profile.workout_distribution_five = "muscle_groups";
+    catalog = [originalCatalog[0], originalCatalog[6]];
+    const limited = await submit(body);
+    assert.equal(limited.status, 409, `${mode}: el catálogo insuficiente requiere revisión`);
+    assert.equal(limited.data.days.length, 5, mode);
+    assert.ok(limited.data.adaptations.some((item) => item.kind === "coverage"), mode);
+    assert.equal(writes.length, 0, `${mode}: la propuesta no debe publicarse sin revisión`);
+    assert.equal((await submit({ ...body, adaptationToken: limited.data.adaptationToken })).status, 200, mode);
+    assert.equal(savedWorkout().days.length, 5, mode);
+    profile.days_per_week = 2;
+    delete profile.workout_distribution_five;
   }
+  mode = "review";
+  writes.length = 0;
+  catalog = [...originalCatalog, hipExercise];
+  publication = "changed";
+  const stale = await submit({ adaptationToken: (await submit({})).data.adaptationToken });
+  assert.equal(stale.status, 409);
+  assert.ok(writes.every((item) => item.table === "publish_checkin"));
   console.log("Generaciones simuladas: inicial, automática, revisión y administración correctas.");
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

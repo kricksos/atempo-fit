@@ -21,6 +21,7 @@ export const equipmentOptions = [
   { value: "kettlebell", label: "Pesa rusa" },
   { value: "resistance_band", label: "Bandas elásticas" },
   { value: "backpack", label: "Mochila resistente con carga" },
+  { value: "water_containers", label: "Botellas o garrafas de agua" },
   { value: "barbell", label: "Barra recta y barra Z, ambas con discos" },
   { value: "straight_bar", label: "Barra recta y discos" },
   { value: "ez_bar", label: "Barra Z y discos" },
@@ -44,7 +45,7 @@ export type ExerciseEquipment = (typeof equipmentOptions)[number]["value"];
 const equipmentValues = new Set<string>(equipmentOptions.map(({ value }) => value));
 
 const homeEquipmentValues: readonly ExerciseEquipment[] = [
-  "dumbbell", "kettlebell", "resistance_band", "backpack", "straight_bar", "ez_bar",
+  "dumbbell", "kettlebell", "resistance_band", "backpack", "water_containers", "straight_bar", "ez_bar",
   "bench", "incline_bench", "rack", "pull_up_bar", "step",
 ];
 
@@ -108,7 +109,7 @@ export function equipmentLabelsFromValues(values: ExerciseEquipment[]): string[]
 const equipmentAliases: Record<string, ExerciseEquipment | "free"> = {
   "": "free", "none_(bodyweight_exercise)": "free", wall: "free",
   gym_mat: "free", "mat": "free", post: "anchor",
-  dumbbell: "dumbbell", kettlebell: "kettlebell", band: "resistance_band", resistance_band: "resistance_band", backpack: "backpack",
+  dumbbell: "dumbbell", kettlebell: "kettlebell", band: "resistance_band", resistance_band: "resistance_band", backpack: "backpack", water_containers: "water_containers",
   barbell: "straight_bar", straight_bar: "straight_bar", "ez-bar": "ez_bar", ez_bar: "ez_bar",
   bench: "bench", "incline-bench": "incline_bench", incline_bench: "incline_bench",
   "decline-bench": "decline_bench", decline_bench: "decline_bench",
@@ -176,6 +177,7 @@ export function requiredEquipment(database: unknown, illustration: string[] | nu
 
 export function hasRequiredEquipment(required: ExerciseEquipment[], available: ExerciseEquipment[]) {
   return required.every((item) => available.includes(item) ||
+    (item === "water_containers" && available.length === 0) ||
     (available.includes("barbell") && (item === "straight_bar" || item === "ez_bar")) ||
     (available.includes("machine") && specificMachineOptions.some((option) => option.value === item)) ||
     (item === "bench" && available.includes("incline_bench")));

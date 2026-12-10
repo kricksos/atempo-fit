@@ -1271,6 +1271,10 @@ export type Database = {
           training_technique: string | null
           updated_at: string
           user_id: string
+          workout_distribution: string
+          workout_distribution_five: string
+          workout_distribution_four: string
+          workout_distribution_six: string
           workout_plan_review_needed: boolean
           workout_planning_mode: string
         }
@@ -1314,6 +1318,10 @@ export type Database = {
           training_technique?: string | null
           updated_at?: string
           user_id: string
+          workout_distribution?: string
+          workout_distribution_five?: string
+          workout_distribution_four?: string
+          workout_distribution_six?: string
           workout_plan_review_needed?: boolean
           workout_planning_mode?: string
         }
@@ -1357,6 +1365,10 @@ export type Database = {
           training_technique?: string | null
           updated_at?: string
           user_id?: string
+          workout_distribution?: string
+          workout_distribution_five?: string
+          workout_distribution_four?: string
+          workout_distribution_six?: string
           workout_plan_review_needed?: boolean
           workout_planning_mode?: string
         }
@@ -1766,6 +1778,10 @@ export type Database = {
       }
       publish_adjusted_workout: {
         Args: { p_user_id: string; p_plan_id: string; p_expected_version_id: string; p_run_id: string; p_profile: Json; p_days: Json }
+        Returns: string
+      }
+      publish_checkin: {
+        Args: { p_user_id: string; p_expected_profile: Json; p_profile_update: Json; p_snapshot: Json; p_reason: string; p_workout: Json; p_nutrition: Json }
         Returns: string
       }
       publish_manual_workout_draft: {

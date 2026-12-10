@@ -1,4 +1,5 @@
 import { generateInitialPlan } from "../src/features/planning/engine";
+import { priorityQuestionDescription } from "../src/lib/priorities";
 
 let passed = 0;
 let failed = 0;
@@ -8,6 +9,13 @@ function assert(description: string, condition: boolean, details?: unknown) {
 }
 
 const baseProfile = { sex: "male" as const, age: 30, heightCm: 178, weightKg: 80, goal: "Ganar masa muscular", experience: "Intermedio", daysPerWeek: 3, sessionMinutes: 60, mealCount: 4, restrictions: [] };
+
+console.log("\n=== Aviso de prioridades con lesiones ===");
+{
+  const description = "Elige tus prioridades.";
+  assert("mantiene la descripción sin lesiones", priorityQuestionDescription(description, ["Ninguna"]) === description);
+  assert("aconseja elegir otras zonas con una lesión", priorityQuestionDescription(description, ["Hombro"]).includes("elige otras zonas"));
+}
 
 console.log("\n=== Sin prioridades: series base (3) ===");
 {

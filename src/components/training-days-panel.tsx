@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { CardioDayControl } from "@/components/cardio-day-control";
 import type { CardioPreference, CardioRecommendation } from "@/features/planning/cardio";
+import type { WorkoutPlanOrigin } from "@/lib/workout-plan-origin";
 
 export type TrainingDay = {
   id: string;
@@ -23,16 +24,22 @@ type TrainingDaysPanelProps = {
   cardioPreferences: CardioPreference[];
   additionalSuggestions: CardioRecommendation[];
   defaultCardio: CardioRecommendation | null;
+  routineOrigin?: WorkoutPlanOrigin | null;
+  hasInjury?: boolean;
   preview?: boolean;
 };
 
-export function TrainingDaysPanel({ days, scheduledId, scheduledIndex, completedToday, nameFor, variantFor, cardioPreferences, additionalSuggestions, defaultCardio, preview = false }: TrainingDaysPanelProps) {
+export function TrainingDaysPanel({ days, scheduledId, scheduledIndex, completedToday, nameFor, variantFor, cardioPreferences, additionalSuggestions, defaultCardio, routineOrigin, hasInjury = false, preview = false }: TrainingDaysPanelProps) {
   return (
     <section className="rounded-[1.5rem] border border-[#e1e7eb] bg-white p-4 shadow-[0_12px_36px_rgba(19,43,57,0.05)] sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h3 className="text-lg font-semibold">Días de entrenamiento</h3><p className="mt-1 text-sm text-[#68736b]">Tu ciclo semanal para completar paso a paso.</p></div>
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#819078]">{days.length} días</p>
+        <div className="flex flex-wrap items-center gap-3">
+          {routineOrigin && days.length > 0 && <span className="rounded-full bg-[#e7f6f3] px-3 py-1.5 text-xs font-semibold text-[#17655f]">Rutina {routineOrigin === "manual" ? "manual" : "automática"}</span>}
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#819078]">{days.length} días</p>
+        </div>
       </div>
+      {hasInjury && days.length > 0 && <p className="mt-4 rounded-xl border border-[#dcc996] bg-[#fff9e9] px-4 py-3 text-xs leading-5 text-[#504326]">El cardio propuesto no tiene en cuenta tus lesiones o molestias. Revísalo con un profesional sanitario y ajusta o quita lo que no sea adecuado para ti.</p>}
       {days.length === 0 ? <p className="mt-4 text-sm text-[#68736b]">Todavía no tienes una rutina activa. Genera tu plan para ver tus días aquí.</p> : <>
         <div className="mt-4 space-y-3">
           {days.map((day, index) => {

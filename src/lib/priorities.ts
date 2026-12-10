@@ -1,5 +1,10 @@
 export const priorityOptions = ["Pecho", "Espalda", "Hombros", "Bíceps", "Tríceps", "Piernas", "Glúteos", "Core"] as const;
 
+export function priorityQuestionDescription(description: string, injuries: unknown): string {
+  if (!Array.isArray(injuries) || !injuries.some((injury) => injury !== "Ninguna")) return description;
+  return `${description} Si tienes una lesión, elige otras zonas y consulta a un profesional antes de entrenar.`;
+}
+
 export function togglePrioritySelection(selected: string[], value: string): string[] | null {
   if (value === "Ninguna") return ["Ninguna"];
   const current = selected.filter((item) => item !== "Ninguna");

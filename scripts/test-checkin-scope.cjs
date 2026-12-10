@@ -39,8 +39,11 @@ class Query {
 const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "fixture" } } }) } }) };
-  if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({ from: (table) => new Query(table) }) };
-  if (request === "@/lib/exercise-catalog") return { getPlanningExerciseCatalog: async () => [] };
+  if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({
+    from: (table) => new Query(table),
+    rpc: async (name, values) => { writes.push({ table: name, operation: "rpc", values }); return { data: values.p_workout || values.p_nutrition ? "published" : "profile_updated", error: null }; },
+  }) };
+  if (request === "@/lib/exercise-catalog") return { getPlanningExerciseCatalog: async () => [{ id: "exercise-id", name: "Ejercicio" }] };
   if (request === "@/lib/premium-access-server") return { requirePremiumApi: async () => premium ? null : Response.json({ error: "Premium" }, { status: 403 }) };
   if (request === "@/features/planning/adaptation-gate") return { adaptationGate: () => null, adaptationTokenSchema: z.string().optional() };
   if (request === "@/features/planning/engine") return {
@@ -78,8 +81,15 @@ async function submit(changes) {
   assert.equal(response.status, 200, JSON.stringify(data));
   return data;
 }
-function wrote(table) { return writes.some((write) => write.table === table); }
-function lastProfileWrite() { return writes.filter((write) => write.table === "profiles").at(-1).values; }
+function wrote(table) {
+  if (table === "workout_plan_versions") return writes.some((write) => write.table === "publish_checkin" && write.values.p_workout);
+  if (table === "nutrition_plan_versions") return writes.some((write) => write.table === "publish_checkin" && write.values.p_nutrition);
+  return writes.some((write) => write.table === table);
+}
+function lastProfileWrite() {
+  const write = writes.filter((item) => item.table === "profiles" || item.table === "publish_checkin").at(-1);
+  return write.table === "publish_checkin" ? write.values.p_profile_update : write.values;
+}
 
 async function main() {
   reset();
@@ -124,9 +134,43 @@ async function main() {
   assert.ok(result.changed.includes("prioridades musculares"));
   assert.deepEqual(lastProfileWrite().priorities, ["pecho", "biceps"]);
   assert.equal(lastProfileWrite().workout_plan_review_needed, true);
+  reset({ workout_distribution: "full_body" });
+  result = await submit({ mode: "workout", selfReport: "bien", workoutDistribution: "torso_leg_torso" });
+  assert.ok(result.changed.includes("distribución de entrenamiento"));
+  assert.equal(lastProfileWrite().workout_distribution, "torso_leg_torso");
+  assert.equal(lastProfileWrite().workout_plan_review_needed, true);
+  reset({ workout_distribution: "torso_leg_torso" });
+  await submit({ mode: "nutrition", workoutDistribution: "full_body" });
+  assert.equal(lastProfileWrite().workout_distribution, "torso_leg_torso");
+  reset({ workout_distribution_four: "automatic" });
+  result = await submit({ mode: "workout", selfReport: "bien", daysPerWeek: 4, workoutDistributionFour: "full_body" });
+  assert.ok(result.changed.includes("distribución de entrenamiento"));
+  assert.equal(lastProfileWrite().workout_distribution_four, "full_body");
+  reset({ workout_distribution_four: "muscle_groups" });
+  await submit({ mode: "nutrition", workoutDistributionFour: "full_body" });
+  assert.equal(lastProfileWrite().workout_distribution_four, "muscle_groups");
+  reset({ workout_distribution_five: "automatic" });
+  result = await submit({ mode: "workout", selfReport: "bien", daysPerWeek: 5, workoutDistributionFive: "upper_lower_push_pull" });
+  assert.ok(result.changed.includes("distribución de entrenamiento"));
+  assert.equal(lastProfileWrite().workout_distribution_five, "upper_lower_push_pull");
+  reset({ workout_distribution_five: "muscle_groups" });
+  await submit({ mode: "nutrition", workoutDistributionFive: "upper_lower_push_pull" });
+  assert.equal(lastProfileWrite().workout_distribution_five, "muscle_groups");
+  reset({ workout_distribution_six: "automatic" });
+  result = await submit({ mode: "workout", selfReport: "bien", daysPerWeek: 6, workoutDistributionSix: "push_pull_legs" });
+  assert.ok(result.changed.includes("distribución de entrenamiento"));
+  assert.equal(lastProfileWrite().workout_distribution_six, "push_pull_legs");
+  assert.equal(lastProfileWrite().workout_plan_review_needed, true);
+  reset({ workout_distribution_six: "muscle_groups" });
+  await submit({ mode: "nutrition", workoutDistributionSix: "push_pull_legs" });
+  assert.equal(lastProfileWrite().workout_distribution_six, "muscle_groups");
+  reset();
+  const invalidSix = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...base, workoutDistributionSix: "invalid" }) }));
+  assert.equal(invalidSix.status, 400);
+  assert.equal(writes.length, 0);
   reset({ priorities: ["piernas"] });
   await submit({ mode: "nutrition", priorities: ["Pecho"] });
-  assert.deepEqual(writes.find((write) => write.table === "profiles" && "priorities" in write.values).values.priorities, ["piernas"]);
+  assert.deepEqual(lastProfileWrite().priorities, ["piernas"]);
   reset();
   const tooMany = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...base, priorities: ["Pecho", "Bíceps", "Piernas"] }) }));
   assert.equal(tooMany.status, 400);
@@ -134,9 +178,9 @@ async function main() {
 
   reset({ experience: "Entre 1 y 3 años", training_continuity: continuityOptions[1], training_technique: techniqueOptions[1] });
   await submit({ mode: "nutrition", experience: "Más de 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0] });
-  assert.equal(writes.find((write) => write.table === "profiles").values.experience, "Entre 1 y 3 años");
-  assert.equal(writes.find((write) => write.table === "profiles").values.training_continuity, continuityOptions[1]);
-  assert.equal(writes.find((write) => write.table === "profiles").values.training_technique, techniqueOptions[1]);
+  assert.equal(lastProfileWrite().experience, "Entre 1 y 3 años");
+  assert.equal(lastProfileWrite().training_continuity, continuityOptions[1]);
+  assert.equal(lastProfileWrite().training_technique, techniqueOptions[1]);
 
   reset({ experience: "Entre 1 y 3 años", training_continuity: null, training_technique: null });
   const payload = { ...base, mode: "workout", confirm: false, trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0] };
@@ -155,6 +199,34 @@ async function main() {
   const stalePriority = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...priorityPayload, priorities: ["Piernas"], confirm: true, proposalToken: priorityProposal.proposalToken }) }));
   assert.equal(stalePriority.status, 409);
   assert.equal(writes.length, 0);
+  reset({ workout_distribution: "full_body" });
+  const distributionPayload = { ...base, mode: "workout", confirm: false, workoutDistribution: "full_body" };
+  const distributionPreview = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify(distributionPayload) }));
+  const distributionProposal = await distributionPreview.json();
+  const staleDistribution = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...distributionPayload, workoutDistribution: "torso_leg_torso", confirm: true, proposalToken: distributionProposal.proposalToken }) }));
+  assert.equal(staleDistribution.status, 409);
+  assert.equal(writes.length, 0);
+  reset({ workout_distribution_four: "automatic" });
+  const fourPayload = { ...base, daysPerWeek: 4, mode: "workout", confirm: false, workoutDistributionFour: "full_body" };
+  const fourPreview = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify(fourPayload) }));
+  const fourProposal = await fourPreview.json();
+  const staleFour = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...fourPayload, workoutDistributionFour: "muscle_groups", confirm: true, proposalToken: fourProposal.proposalToken }) }));
+  assert.equal(staleFour.status, 409);
+  assert.equal(writes.length, 0);
+  reset({ workout_distribution_five: "automatic" });
+  const fivePayload = { ...base, daysPerWeek: 5, mode: "workout", confirm: false, workoutDistributionFive: "muscle_groups" };
+  const fivePreview = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify(fivePayload) }));
+  const fiveProposal = await fivePreview.json();
+  const staleFive = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...fivePayload, workoutDistributionFive: "upper_lower_push_pull", confirm: true, proposalToken: fiveProposal.proposalToken }) }));
+  assert.equal(staleFive.status, 409);
+  assert.equal(writes.length, 0);
+  reset({ workout_distribution_six: "automatic" });
+  const sixPayload = { ...base, daysPerWeek: 6, mode: "workout", confirm: false, workoutDistributionSix: "push_pull_legs" };
+  const sixPreview = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify(sixPayload) }));
+  const sixProposal = await sixPreview.json();
+  const staleSix = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", body: JSON.stringify({ ...sixPayload, workoutDistributionSix: "muscle_groups", confirm: true, proposalToken: sixProposal.proposalToken }) }));
+  assert.equal(staleSix.status, 409);
+  assert.equal(writes.length, 0);
 
   reset();
   result = await submit({ mode: "workout", selfReport: "actualizar" });
@@ -167,7 +239,7 @@ async function main() {
   assert.ok(wrote("nutrition_plan_versions"));
   assert.equal(wrote("workout_plan_versions"), false);
   assert.equal(lastProfileWrite().workout_plan_review_needed, true);
-  const saved = writes.find((write) => write.table === "profiles").values;
+  const saved = lastProfileWrite();
   assert.equal(saved.days_per_week, 3);
   assert.deepEqual(saved.restrictions, []);
 

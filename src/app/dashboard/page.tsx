@@ -3,6 +3,7 @@ import { AssistantChat } from "@/components/assistant-chat";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { GeneratePlanButton } from "@/components/generate-plan-button";
 import { NutritionPlan } from "@/components/nutrition-plan";
+import { NutritionRestrictionNotice } from "@/components/nutrition-restriction-notice";
 import { NextStepPanel, PlanReviewNotice } from "@/components/next-step-panel";
 import { NutritionSummaryCard } from "@/components/nutrition-summary-card";
 import { ProgressCheckinForm, type ProgressCheckinSummary, type ProgressMeasurementSummary } from "@/components/progress-checkin-form";
@@ -13,6 +14,7 @@ import { SecondaryState } from "@/components/secondary-state";
 import { ProgressWorkspace } from "@/components/progress-workspace";
 import { PremiumLock } from "@/components/premium-lock";
 import { TrainingDaysPanel } from "@/components/training-days-panel";
+import { WorkoutInjuryNotice } from "@/components/workout-injury-notice";
 import { estimateStrengthSeconds } from "@/features/planning/workout-planner";
 import { nutritionProgress } from "@/features/planning/nutrition-compliance";
 import { WorkoutHistoryPanel } from "@/components/workout-history-panel";
@@ -38,6 +40,7 @@ import { profileHasPremium } from "@/lib/premium-access-server";
 import { getCurrentPremiumGift } from "@/lib/premium-gifts-server";
 import { dashboardUsageEnabled } from "@/lib/dashboard-usage-server";
 import { hasStrengthPerformance } from "@/lib/workout-log";
+import { workoutPlanOrigin } from "@/lib/workout-plan-origin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -120,7 +123,7 @@ export default async function DashboardPage() {
       .maybeSingle(),
     db
       .from("workout_plans")
-      .select("id, name")
+      .select("id, name, source")
       .eq("user_id", auth.user.id)
       .eq("active", true)
       .maybeSingle(),
@@ -161,7 +164,7 @@ export default async function DashboardPage() {
   if (!plan) {
     const fallback = await db
         .from("workout_plans")
-        .select("id, name")
+        .select("id, name, source")
         .eq("user_id", auth.user.id)
         .is("hidden_at", null)
         .order("updated_at", { ascending: false })
@@ -174,6 +177,7 @@ export default async function DashboardPage() {
   let completedCount = 0;
   let completedToday = false;
   let planProfileSnapshot: Record<string, unknown> | null = null;
+  let hasActiveWorkoutVersion = false;
   if (plan) {
     const activeVersion = await db
       .from("workout_plan_versions")
@@ -182,6 +186,7 @@ export default async function DashboardPage() {
       .eq("active", true)
       .maybeSingle();
     if (activeVersion.error) throw activeVersion.error;
+    hasActiveWorkoutVersion = Boolean(activeVersion.data);
     let version = activeVersion.data;
     if (!version) {
       const fallback = await db
@@ -266,6 +271,7 @@ export default async function DashboardPage() {
     carbs_grams: number;
     fats_grams: number;
     meal_count: number;
+    profile_snapshot: unknown;
   } | null = null;
   let meals: Meal[] = [];
   let foodIds: Record<string, string> = {};
@@ -275,7 +281,7 @@ export default async function DashboardPage() {
     const { data: version, error: versionError } = await db
       .from("nutrition_plan_versions")
       .select(
-        "id, calories, protein_grams, carbs_grams, fats_grams, meal_count",
+        "id, calories, protein_grams, carbs_grams, fats_grams, meal_count, profile_snapshot",
       )
       .eq("nutrition_plan_id", nutrition.id)
       .eq("active", true)
@@ -594,9 +600,9 @@ export default async function DashboardPage() {
   const planReviewPending = Boolean(nutritionReviewNeeded || profile?.workout_plan_review_needed || (premiumAccess && daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 14));
   const planReviewIsStale = premiumAccess && !nutritionReviewNeeded && !profile?.workout_plan_review_needed && daysSinceLastMeasurement !== null && daysSinceLastMeasurement >= 14;
   const planReviewMessage = nutritionReviewNeeded && profile?.workout_plan_review_needed
-    ? "Tus intolerancias y lesiones han cambiado. Revísalas antes de empezar la siguiente sesión."
+    ? "Tu entrenamiento y alimentación necesitan revisión. Revisa tu plan antes de continuar."
     : nutritionReviewNeeded
-      ? "Tus intolerancias o alergias han cambiado. Revisa tu dieta antes de continuar."
+      ? "Tu alimentación necesita revisión. Revisa tu dieta antes de continuar."
       : profile?.workout_plan_review_needed
         ? "Tus lesiones o molestias han cambiado. Revisa tu rutina antes de continuar."
         : planReviewIsStale
@@ -634,6 +640,8 @@ export default async function DashboardPage() {
         cardioPreferences={cardioPreferences ?? []}
         additionalSuggestions={days.length ? cardioPlan.slice(days.length) : []}
         defaultCardio={cardioPlan[0] ?? null}
+        routineOrigin={workoutPlanOrigin(activePlan && hasActiveWorkoutVersion ? activePlan.source : null, planProfileSnapshot)}
+        hasInjury={Array.isArray(profile?.restrictions) && profile.restrictions.length > 0}
       />
     </>
   );
@@ -717,8 +725,9 @@ export default async function DashboardPage() {
             analyticsConsent={hasAnalyticsConsent}
             trackUsage={hasAnalyticsConsent && dashboardUsageEnabled()}
             overview={overview}
-            trainingStep={<NextStepPanel {...nextStepProps} compact />}
+            trainingStep={<div className="space-y-4"><WorkoutInjuryNotice restrictions={profile?.restrictions} planSource={activePlan && hasActiveWorkoutVersion ? activePlan.source : null} planSnapshot={planProfileSnapshot} reviewNeeded={Boolean(profile?.workout_plan_review_needed)} /><NextStepPanel {...nextStepProps} compact /></div>}
             reviewNotice={planReviewPending ? <PlanReviewNotice message={planReviewMessage} href={planReviewHref} action={planReviewAction} /> : null}
+            nutritionNotice={Array.isArray(profile?.food_restrictions) && profile.food_restrictions.length > 0 ? <NutritionRestrictionNotice restrictions={profile.food_restrictions} hasActivePlan={premiumAccess && Boolean(nutritionVersion)} planSnapshot={nutritionVersion?.profile_snapshot} reviewNeeded={Boolean(profile.nutrition_plan_review_needed)} /> : null}
             training={
               <>
                 {training}

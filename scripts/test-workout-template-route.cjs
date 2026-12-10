@@ -8,7 +8,7 @@ const { continuityOptions, techniqueOptions } = require("../src/lib/training-exp
 const template = workoutTemplates[0];
 const names = [...new Set(template.days.flatMap((day) => day.exercises.map((exercise) => exercise.name)))];
 let planning = names.map((name) => ({
-  name, primaryMuscle: "core", muscleGroups: ["core"], restrictions: name.includes("mochila") ? ["back_injury"] : [],
+  name, primaryMuscle: "core", muscleGroups: ["core"], restrictions: name === names[0] || name.includes("mochila") ? ["back_injury"] : [],
   equipment: name.includes("mochila") ? ["backpack"] : [], difficulty: "beginner", hasTrustedMedia: true,
 }));
 const cards = names.map((name, index) => ({ id: `exercise-${index}`, name }));
@@ -53,12 +53,24 @@ async function main() {
   assert.equal(writes.length, 0);
 
   const originalToken = token();
-  profile = { ...profile, restrictions: ["shoulder_injury"] };
-  const incompatible = await submit({ templateId: template.id, action: "activate", confirmActivation: true, reviewToken: originalToken });
-  assert.equal(incompatible.status, 409);
-  assert.ok(incompatible.data.issues.some((issue) => issue.includes("compatible")));
+  const originalReview = reviewWorkoutTemplate(template, profile, planning, cards);
+  assert.equal(originalReview.resolvedDays[0].exercises[0].exerciseId, cards[0].id);
+  assert.ok(planning[0].restrictions.includes("back_injury"));
+  profile = { ...profile, restrictions: ["back_injury"] };
+  const injuredReview = reviewWorkoutTemplate(template, profile, planning, cards);
+  assert.deepEqual(injuredReview.issues, []);
+  assert.deepEqual(injuredReview.resolvedDays, originalReview.resolvedDays);
+  assert.ok(injuredReview.warnings.some((warning) => warning.includes("no se ha adaptado")));
+  const changedInjury = await submit({ templateId: template.id, action: "activate", confirmActivation: true, reviewToken: originalToken });
+  assert.equal(changedInjury.status, 409);
+  assert.match(changedInjury.data.error, /propuesta ha cambiado/i);
   assert.equal(writes.length, 0);
+  const injuredActivation = await submit({ templateId: template.id, action: "activate", confirmActivation: true, reviewToken: token() });
+  assert.equal(injuredActivation.status, 200);
+  assert.deepEqual(writes.map((write) => write.action), ["insert", "save_manual_workout_draft", "publish_manual_workout_draft"]);
+  assert.deepEqual(writes[1].args.p_days, originalReview.resolvedDays);
 
+  writes = [];
   profile = { ...profile, restrictions: [] };
   const stale = await submit({ templateId: template.id, action: "edit", reviewToken: "a".repeat(64) });
   assert.equal(stale.status, 409);

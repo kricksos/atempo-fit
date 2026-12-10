@@ -7,5 +7,18 @@
   "Press de hombros en polea": { "id": "cable-shoulder-press", "scale": 1 },
   "Press banca con mancuernas": { "id": "dumbbell-bench-press", "scale": 1 },
   "Remo elevado en polea": { "id": "raised-cable-row", "scale": 1 },
-  "Rotación externa de hombro en polea": { "id": "cable-external-rotation", "scale": 1 }
+  "Remo a una mano con mancuerna y apoyo en el muslo": { "id": "thigh-supported-dumbbell-row", "scale": 1 },
+  "Rotación externa de hombro en polea": { "id": "cable-external-rotation", "scale": 1 },
+  "Sentadilla con mochila al pecho": { "id": "backpack-front-squat", "scale": 1 },
+  "Peso muerto rumano con mochila": { "id": "backpack-romanian-deadlift", "scale": 1 },
+  "Sentadilla con recipiente de agua": { "id": "water-jug-squat", "scale": 1 },
+  "Bisagra de cadera con recipiente de agua": { "id": "water-jug-hip-hinge", "scale": 1 },
+  "Remo a una mano con recipiente de agua y apoyo en el muslo": { "id": "water-jug-thigh-supported-row", "scale": 1 },
+  "Curl de bíceps a un brazo con recipiente de agua": { "id": "water-bottle-curl", "scale": 1 },
+  "Press de pecho en el suelo a un brazo con botella de agua": { "id": "water-bottle-floor-press", "scale": 1 },
+  "Press de hombros a un brazo con botella de agua": { "id": "water-bottle-shoulder-press", "scale": 1 },
+  "Extensión de tríceps con botella de agua": { "id": "water-bottle-triceps-extension", "scale": 1 },
+  "Zancada atrás con mochila": { "id": "backpack-reverse-lunge", "scale": 1 },
+  "Puente de glúteos con mochila": { "id": "backpack-glute-bridge", "scale": 1 },
+  "Elevación de gemelos de pie con mochila": { "id": "backpack-calf-raise", "scale": 1 }
 }

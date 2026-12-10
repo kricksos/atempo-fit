@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { restrictionsFromInjuryLabels } from "@/lib/injuries";
 import { foodRestrictionsFromLabels } from "@/lib/food-restrictions";
 import { priorityOptions, priorityTagsFromLabels } from "@/lib/priorities";
+import { fiveDayDistributions, fourDayDistributions, sixDayDistributions, workoutDistributions } from "@/lib/workout-distribution";
 import { equipmentForOnboarding } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
 import { continuityOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
@@ -154,6 +155,14 @@ export async function POST(request: Request) {
     if (!continuity.success || !technique.success) return NextResponse.json({ error: "Revisa tu continuidad y experiencia técnica." }, { status: 400 });
     const priorities = z.union([z.tuple([z.literal("Ninguna")]), z.array(z.enum([...priorityOptions, "Brazos"])).max(2)]).optional().safeParse(values.get("priorities"));
     if (!priorities.success) return NextResponse.json({ error: "Selecciona como máximo dos prioridades válidas." }, { status: 400 });
+    const distribution = z.enum(workoutDistributions).optional().safeParse(values.get("workout_distribution"));
+    if (!distribution.success) return NextResponse.json({ error: "Revisa la distribución de entrenamiento seleccionada." }, { status: 400 });
+    const distributionFour = z.enum(fourDayDistributions).optional().safeParse(values.get("workout_distribution_four"));
+    if (!distributionFour.success) return NextResponse.json({ error: "Revisa la distribución de cuatro días seleccionada." }, { status: 400 });
+    const distributionFive = z.enum(fiveDayDistributions).optional().safeParse(values.get("workout_distribution_five"));
+    if (!distributionFive.success) return NextResponse.json({ error: "Revisa la distribución de cinco días seleccionada." }, { status: 400 });
+    const distributionSix = z.enum(sixDayDistributions).optional().safeParse(values.get("workout_distribution_six"));
+    if (!distributionSix.success) return NextResponse.json({ error: "Revisa la distribución de seis días seleccionada." }, { status: 400 });
     const trainingPlace = normalizeTrainingPlace(values.get("training_place"));
     if (!trainingPlace) return NextResponse.json({ error: "Indica dónde entrenas." }, { status: 400 });
     let trainingEquipment;
@@ -186,6 +195,10 @@ export async function POST(request: Request) {
       training_place: trainingPlace,
       training_equipment: trainingEquipment,
       workout_planning_mode: textValue(values.get("workout_planning_mode")) === "Manual" ? "manual" : "auto",
+      workout_distribution: firstNumber(values.get("days_per_week"), 3) === 3 && textValue(values.get("workout_planning_mode")) !== "Manual" ? distribution.data ?? "full_body" : "full_body",
+      workout_distribution_four: firstNumber(values.get("days_per_week"), 3) === 4 && textValue(values.get("workout_planning_mode")) !== "Manual" ? distributionFour.data ?? "automatic" : "automatic",
+      workout_distribution_five: firstNumber(values.get("days_per_week"), 3) === 5 && textValue(values.get("workout_planning_mode")) !== "Manual" ? distributionFive.data ?? "automatic" : "automatic",
+      workout_distribution_six: firstNumber(values.get("days_per_week"), 3) === 6 && textValue(values.get("workout_planning_mode")) !== "Manual" ? distributionSix.data ?? "automatic" : "automatic",
       restrictions: restrictionsFromInjuryLabels(values.get("injuries")),
       food_restrictions: foodRestrictionsFromLabels(values.get("food_restrictions")),
       priorities: priorityTagsFromLabels(priorities.data),

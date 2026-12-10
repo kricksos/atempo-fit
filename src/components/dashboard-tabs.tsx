@@ -14,6 +14,7 @@ type DashboardTabsProps = {
   progress: ReactNode;
   trainingStep?: ReactNode;
   reviewNotice?: ReactNode;
+  nutritionNotice?: ReactNode;
   trainingManagement?: ReactNode;
   premiumAccess: boolean;
   trackUsage?: boolean;
@@ -29,7 +30,7 @@ const tabs = [
 
 type TabId = (typeof tabs)[number]["id"];
 
-export function DashboardTabs({ overview, training, nutrition, progress, trainingStep, reviewNotice, trainingManagement, premiumAccess, trackUsage = false, analyticsConsent = false }: DashboardTabsProps) {
+export function DashboardTabs({ overview, training, nutrition, progress, trainingStep, reviewNotice, nutritionNotice, trainingManagement, premiumAccess, trackUsage = false, analyticsConsent = false }: DashboardTabsProps) {
   const searchParams = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<TabId>(() => tabs.some((tab) => tab.id === requestedTab) ? requestedTab as TabId : "overview");
@@ -87,6 +88,7 @@ export function DashboardTabs({ overview, training, nutrition, progress, trainin
       {reviewNotice && <div className="mt-5">{reviewNotice}</div>}
       {activeTab === "training" && trainingStep && <div className="mt-5">{trainingStep}</div>}
       {activeTab === "training" && <div className="mt-5">{trainingManagement ?? <TrainingManagementCard />}</div>}
+      {activeTab === "nutrition" && nutritionNotice && <div className="mt-5">{nutritionNotice}</div>}
       <div className="mt-7">{content[activeTab]}</div>
     </div>
   );

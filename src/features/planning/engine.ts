@@ -1,6 +1,7 @@
 import { foodAllowedForPlan } from "@/lib/food-restrictions";
 import { gymEquipmentPreset, isExerciseEquipment, type ExerciseEquipment } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
+import { isFiveDayDistribution, isFourDayDistribution, isSixDayDistribution, isWorkoutDistribution, type FiveDayDistribution, type FourDayDistribution, type SixDayDistribution, type WorkoutDistribution } from "@/lib/workout-distribution";
 import type { PlanningCatalogExercise } from "@/lib/exercise-catalog";
 import { isPlanningExerciseCompatible, PlanningAvailabilityError } from "./workout-compatibility";
 import { planCatalogWorkout } from "./workout-planner";
@@ -17,6 +18,10 @@ export type PlanningProfile = {
   trainingContinuity?: string | null;
   trainingTechnique?: string | null;
   daysPerWeek: number;
+  workoutDistribution?: WorkoutDistribution;
+  workoutDistributionFour?: FourDayDistribution;
+  workoutDistributionFive?: FiveDayDistribution;
+  workoutDistributionSix?: SixDayDistribution;
   sessionMinutes: number;
   sessionMinutesKnown?: boolean;
   dailyActivity?: string;
@@ -223,7 +228,10 @@ function templatePrimary(name: string) {
   return primary;
 }
 
-export function generateInitialPlan(profile: PlanningProfile, catalog: PlanningCatalogExercise[] = [], options: { allowAdaptation?: boolean } = {}): GeneratedPlan {
+export function generateInitialPlan(profile: PlanningProfile, catalog: PlanningCatalogExercise[] = [], options: { allowAdaptation?: boolean; requireCatalog?: boolean } = {}): GeneratedPlan {
+  if (options.requireCatalog && !catalog.length) {
+    throw new PlanningAvailabilityError("No hay ejercicios disponibles en el catálogo para generar la rutina. Inténtalo más tarde.");
+  }
   const daysPerWeek = Math.min(6, Math.max(2, profile.daysPerWeek));
   const sessionMinutes = profile.sessionMinutes || 60;
   let structure = structureFor(daysPerWeek, profile.experience);
@@ -537,6 +545,18 @@ export function generateInitialPlan(profile: PlanningProfile, catalog: PlanningC
 export function parsePlanningProfile(profile: Record<string, unknown>, calorieAdjustment = 0): PlanningProfile {
   const equipment = profile.training_equipment;
   const sessionMinutes = Number(profile.session_duration_minutes ?? profile.session_duration);
+  if (profile.workout_distribution !== undefined && !isWorkoutDistribution(profile.workout_distribution)) {
+    throw new PlanningAvailabilityError("La distribución de entrenamiento guardada no es válida. Revísala antes de generar la rutina.");
+  }
+  if (profile.workout_distribution_four !== undefined && !isFourDayDistribution(profile.workout_distribution_four)) {
+    throw new PlanningAvailabilityError("La distribución de cuatro días guardada no es válida. Revísala antes de generar la rutina.");
+  }
+  if (profile.workout_distribution_five !== undefined && !isFiveDayDistribution(profile.workout_distribution_five)) {
+    throw new PlanningAvailabilityError("La distribución de cinco días guardada no es válida. Revísala antes de generar la rutina.");
+  }
+  if (profile.workout_distribution_six !== undefined && !isSixDayDistribution(profile.workout_distribution_six)) {
+    throw new PlanningAvailabilityError("La distribución de seis días guardada no es válida. Revísala antes de generar la rutina.");
+  }
   if (equipment !== null && equipment !== undefined && (!Array.isArray(equipment) || !equipment.every((item): item is ExerciseEquipment => typeof item === "string" && isExerciseEquipment(item)))) {
     throw new PlanningAvailabilityError("El material guardado en tu perfil no es válido. Revísalo antes de generar la rutina.");
   }
@@ -551,6 +571,10 @@ export function parsePlanningProfile(profile: Record<string, unknown>, calorieAd
     trainingContinuity: typeof profile.training_continuity === "string" ? profile.training_continuity : null,
     trainingTechnique: typeof profile.training_technique === "string" ? profile.training_technique : null,
     daysPerWeek: numberFromText(String(profile.days_per_week ?? "3"), 3),
+    workoutDistribution: profile.workout_distribution ?? "full_body",
+    workoutDistributionFour: profile.workout_distribution_four ?? "automatic",
+    workoutDistributionFive: profile.workout_distribution_five ?? "automatic",
+    workoutDistributionSix: profile.workout_distribution_six ?? "automatic",
     sessionMinutes: sessionMinutes || 60,
     sessionMinutesKnown: Number.isFinite(sessionMinutes) && sessionMinutes > 0,
     dailyActivity: String(profile.daily_activity ?? ""),

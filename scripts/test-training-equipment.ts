@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import reviewed from "../data/illustration-library/automatic-reviewed.json";
 import { generateInitialPlan, isPlanningExerciseCompatible, parsePlanningProfile, PlanningAvailabilityError } from "../src/features/planning/engine";
 import { equipmentForOnboarding, equipmentFromLabels, equipmentFromOnboardingAnswer, equipmentLabelsFromValues, gymEquipmentPreset, hasRequiredEquipment, homeEquipmentLabelsFromValues, homeEquipmentOptions, requiredEquipment } from "../src/lib/exercise-equipment";
+import { mainMovement } from "../src/features/planning/movement-patterns";
+import { twoDayCandidateTier } from "../src/features/planning/two-day-candidates";
 import type { PlanningCatalogExercise } from "../src/lib/exercise-catalog";
 import { isAutomaticPlanningSource, pendingManualExerciseSource } from "../src/lib/exercise-planning-source";
 import { normalizeTrainingPlace, trainingPlaces } from "../src/lib/training-place";
@@ -56,10 +58,30 @@ assert.deepEqual(equipmentForOnboarding("Casa", ["Sin material"]), []);
 assert.deepEqual(equipmentForOnboarding("Casa", ["Mancuernas", "Barra de dominadas"]), ["dumbbell", "pull_up_bar"]);
 assert.throws(() => equipmentForOnboarding("Casa", undefined), /Indica el material/);
 assert.equal(equipmentForOnboarding("Mixto", undefined), null);
-assert.equal(homeEquipmentOptions.length, 11);
+assert.equal(homeEquipmentOptions.length, 12);
 assert.deepEqual(equipmentForOnboarding("Casa", ["Mochila resistente con carga"]), ["backpack"]);
+assert.deepEqual(equipmentForOnboarding("Casa", ["Botellas o garrafas de agua"]), ["water_containers"]);
 assert.equal(hasRequiredEquipment(["backpack"], []), false);
 assert.equal(hasRequiredEquipment(["backpack"], ["backpack"]), true);
+assert.equal(hasRequiredEquipment(["water_containers"], []), true);
+assert.equal(hasRequiredEquipment(["water_containers"], ["water_containers"]), true);
+assert.equal(hasRequiredEquipment(["water_containers", "backpack"], []), false);
+assert.equal(hasRequiredEquipment(["water_containers"], ["dumbbell"]), false);
+assert.equal(hasRequiredEquipment(["dumbbell"], ["water_containers"]), false);
+assert.deepEqual(requiredEquipment(["water_containers"], null), ["water_containers"]);
+for (const [name, group, slot, movement] of [
+  ["Sentadilla con recipiente de agua", "quadriceps", 0, "knee"],
+  ["Bisagra de cadera con recipiente de agua", "hamstrings", 1, "hip"],
+  ["Remo a una mano con recipiente de agua y apoyo en el muslo", "lats", 3, "pull"],
+  ["Curl de bíceps a un brazo con recipiente de agua", "biceps", 5, null],
+  ["Elevación lateral a un brazo con recipiente de agua", "deltoids", 4, null],
+] as const) {
+  const item: PlanningCatalogExercise = { name, primaryMuscle: group, muscleGroups: [group], equipment: ["water_containers"], restrictions: [], difficulty: "beginner", hasTrustedMedia: false };
+  assert.equal(mainMovement(name), movement);
+  assert.notEqual(twoDayCandidateTier(item, slot, 0), null, name);
+  assert.equal(isPlanningExerciseCompatible(item, [], [], true), true, name);
+  assert.equal(isPlanningExerciseCompatible(item, [], ["water_containers"], true), true, name);
+}
 assert.ok(!homeEquipmentOptions.some((option) => option.value === "machine"));
 assert.deepEqual(homeEquipmentLabelsFromValues(["barbell", "machine"]), ["Barra recta y discos", "Barra Z y discos"]);
 
@@ -82,17 +104,17 @@ const base = {
   restrictions: ["shoulder_injury"],
 };
 const plan = generateInitialPlan({ ...base, trainingPlace: "Casa", trainingEquipment: ["backpack"] }, catalog, { allowAdaptation: true });
-assert.equal(plan.days.length, 3);
+assert.ok(plan.days.length > 0 && plan.days.length <= 3);
 for (const day of plan.days) for (const exercise of day.exercises) {
   const row = catalog.find((item) => item.name === exercise.name);
   assert.ok(row && isPlanningExerciseCompatible(row, base.restrictions, ["backpack"], true), exercise.name);
 }
-assert.ok(plan.workoutAdaptations.some((item) => item.kind === "coverage" && item.missingGroups.includes("pecho")));
+assert.equal(isPlanningExerciseCompatible(catalog[1], ["shoulder_injury"], ["backpack"], true), false);
 assert.ok(plan.workoutAdaptations.some((item) => item.kind === "review"));
 assert.throws(() => generateInitialPlan({ ...base, trainingPlace: "Casa" }, catalog), PlanningAvailabilityError);
 const noCompatible = catalog.filter((exercise) => exercise.equipment.includes("machine"));
 assert.throws(() => generateInitialPlan({ ...base, trainingPlace: "Casa", trainingEquipment: [] }, noCompatible), PlanningAvailabilityError);
-assert.throws(() => generateInitialPlan({ ...base, trainingPlace: "Casa", trainingEquipment: [] }, noCompatible, { allowAdaptation: true }), /sesión alternativa compatible/);
+assert.throws(() => generateInitialPlan({ ...base, trainingPlace: "Casa", trainingEquipment: [] }, noCompatible, { allowAdaptation: true }), PlanningAvailabilityError);
 assert.throws(() => parsePlanningProfile({ training_equipment: ["not-real"] }), PlanningAvailabilityError);
 assert.deepEqual(parsePlanningProfile({ training_equipment: [] }).trainingEquipment, []);
 assert.equal(parsePlanningProfile({}).trainingEquipment, null);

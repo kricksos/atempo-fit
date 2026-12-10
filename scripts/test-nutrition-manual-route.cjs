@@ -8,6 +8,8 @@ const ids = {
 };
 let rows;
 let failActivation = false;
+let failRead = null;
+let concurrentProfileChange = false;
 let sequence = 0;
 function reset() {
   rows = {
@@ -21,6 +23,8 @@ function reset() {
     plan_generation_runs: [],
   };
   failActivation = false;
+  failRead = null;
+  concurrentProfileChange = false;
 }
 class Query {
   constructor(table) { this.table = table; this.filters = []; }
@@ -34,6 +38,12 @@ class Query {
   delete() { this.operation = "delete"; return this; }
   execute(single) {
     const table = rows[this.table];
+    if (!this.operation && this.table === failRead) return { data: null, error: new Error("read failed") };
+    if (this.operation === "update" && this.table === "profiles" && concurrentProfileChange) {
+      rows.profiles[0].updated_at = "concurrent";
+      rows.profiles[0].nutrition_plan_review_needed = true;
+      concurrentProfileChange = false;
+    }
     if (this.operation === "insert") {
       const inserted = (Array.isArray(this.value) ? this.value : [this.value]).map((value) => ({ id: `new-${++sequence}`, ...value }));
       table.push(...inserted);
@@ -58,9 +68,21 @@ Module._load = function(request, parent, isMain) {
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "user" } } }) } }) };
   if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({ from: (table) => new Query(table) }) };
   if (request === "@/lib/premium-access-server") return { requirePremiumApi: async () => null };
+  if (request === "@/features/planning/engine") return {
+    parsePlanningProfile: (value) => value,
+    generateInitialPlan: () => ({
+      calories: 2000, proteinGrams: 100, carbsGrams: 200, fatsGrams: 50, mealCount: 3,
+      meals: ["Desayuno", "Comida fuera de casa", "Cena"].map((name) => ({
+        name, suggestedTime: null, targetCalories: 500,
+        items: [{ name: "Pavo", quantityGrams: 100, role: "protein", weightBasis: "cooked" }],
+      })),
+    }),
+  };
   return originalLoad.call(this, request, parent, isMain);
 };
 const { POST } = require("../src/app/api/plans/nutrition/manual/route.ts");
+const { POST: regenerate } = require("../src/app/api/plans/nutrition/regenerate/route.ts");
+const { PATCH: mealsOut } = require("../src/app/api/profile/meals-out/route.ts");
 Module._load = originalLoad;
 
 const body = {
@@ -74,6 +96,21 @@ const body = {
 async function submit(value) {
   const response = await POST(new Request("http://localhost/api/plans/nutrition/manual", { method: "POST", body: JSON.stringify(value) }));
   return { status: response.status, data: await response.json() };
+}
+function resetRegeneration() {
+  reset();
+  Object.assign(rows.profiles[0], {
+    meal_count: 3, current_weight_kg: 70, meals_out_slots: [], nutrition_plan_review_needed: false, updated_at: "initial",
+  });
+  rows.nutrition_plan_versions[0].profile_snapshot = { ...rows.profiles[0] };
+  Object.assign(rows.nutrition_meals[0], { meal_order: 1, target_calories: 500 });
+  rows.nutrition_meal_items[0].quantity_grams = 100;
+}
+async function updateMealsOut() {
+  return mealsOut(new Request("http://localhost/api/profile/meals-out", { method: "PATCH", body: JSON.stringify({ slots: ["lunch"] }) }));
+}
+async function regeneratePlan(preserveFoods) {
+  return regenerate(new Request("http://localhost/api/plans/nutrition/regenerate", { method: "POST", body: JSON.stringify({ preserveFoods }) }));
 }
 async function main() {
   reset();
@@ -95,6 +132,76 @@ async function main() {
   failActivation = true;
   assert.equal((await submit(body)).status, 500);
   assert.equal(rows.nutrition_plan_versions[0].active, true);
+  assert.equal(rows.nutrition_plan_versions.length, 1);
+  resetRegeneration();
+  rows.profiles[0].food_restrictions = ["nuts"];
+  assert.equal((await updateMealsOut()).status, 200);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, true);
+  const blocked = await regeneratePlan(true);
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).code, "nutrition_review_required");
+  assert.equal(rows.nutrition_plan_versions.length, 1);
+  assert.equal(rows.plan_generation_runs.length, 0);
+  assert.deepEqual(rows.profiles[0].meals_out_slots, ["lunch"]);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, true);
+  resetRegeneration();
+  rows.profiles[0].nutrition_plan_review_needed = true;
+  assert.equal((await updateMealsOut()).status, 200);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, true);
+  assert.equal((await regeneratePlan(true)).status, 409);
+  resetRegeneration();
+  delete rows.nutrition_plan_versions[0].profile_snapshot.food_restrictions;
+  assert.equal((await updateMealsOut()).status, 200);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, true);
+  assert.equal((await regeneratePlan(true)).status, 409);
+  resetRegeneration();
+  rows.profiles[0].diet_preference = "Vegano";
+  assert.equal((await regeneratePlan(true)).status, 409);
+  assert.equal(rows.plan_generation_runs.length, 0);
+  resetRegeneration();
+  const unchanged = await regeneratePlan(true);
+  assert.equal(unchanged.status, 200);
+  assert.equal((await unchanged.json()).unchanged, true);
+  assert.equal(rows.plan_generation_runs.length, 0);
+  resetRegeneration();
+  rows.profiles[0].nutrition_plan_review_needed = true;
+  assert.equal((await regeneratePlan(false)).status, 200);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, false);
+  assert.equal(rows.nutrition_plan_versions.length, 2);
+  resetRegeneration();
+  assert.equal((await updateMealsOut()).status, 200);
+  assert.equal((await regeneratePlan(true)).status, 200);
+  const newVersion = rows.nutrition_plan_versions.find((version) => version.active);
+  const breakfast = rows.nutrition_meals.find((meal) => meal.nutrition_plan_version_id === newVersion.id && meal.meal_order === 1);
+  const outside = rows.nutrition_meals.find((meal) => meal.nutrition_plan_version_id === newVersion.id && meal.meal_order === 2);
+  assert.equal(rows.nutrition_meal_items.find((item) => item.meal_id === breakfast.id).food_id, ids.food);
+  assert.equal(rows.nutrition_meal_items.find((item) => item.meal_id === outside.id).food_id, ids.selected);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, false);
+  resetRegeneration();
+  rows.profiles[0].food_restrictions = ["nuts"];
+  rows.profiles[0].nutrition_plan_review_needed = true;
+  assert.equal((await regeneratePlan(false)).status, 200);
+  const freshVersion = rows.nutrition_plan_versions.find((version) => version.active);
+  const freshMeals = rows.nutrition_meals.filter((meal) => meal.nutrition_plan_version_id === freshVersion.id);
+  assert.ok(rows.nutrition_meal_items.filter((item) => freshMeals.some((meal) => meal.id === item.meal_id)).every((item) => item.food_id === ids.selected));
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, false);
+  resetRegeneration();
+  concurrentProfileChange = true;
+  assert.equal((await updateMealsOut()).status, 409);
+  assert.deepEqual(rows.profiles[0].meals_out_slots, []);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, true);
+  resetRegeneration();
+  rows.profiles[0].meals_out_slots = ["lunch"];
+  concurrentProfileChange = true;
+  assert.equal((await regeneratePlan(false)).status, 409);
+  assert.equal(rows.profiles[0].nutrition_plan_review_needed, true);
+  resetRegeneration();
+  rows.profiles[0].meals_out_slots = ["lunch"];
+  failRead = "nutrition_meal_items";
+  const originalError = console.error;
+  console.error = () => {};
+  try { assert.equal((await regeneratePlan(true)).status, 500); } finally { console.error = originalError; }
+  assert.equal(rows.plan_generation_runs.length, 0);
   assert.equal(rows.nutrition_plan_versions.length, 1);
   console.log("Edición nutricional: versión, alternativa, conflictos y recuperación comprobados.");
 }

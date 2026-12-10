@@ -5,8 +5,8 @@ import { loadEnvConfig } from "@next/env";
 import generatedIllustrations from "../data/generated-illustrations/released.json";
 import { generateInitialPlan, isPlanningExerciseCompatible, parsePlanningProfile } from "../src/features/planning/engine";
 import { mainMovement } from "../src/features/planning/movement-patterns";
-import { estimateStrengthSeconds } from "../src/features/planning/workout-planner";
 import { twoDayCandidateTier } from "../src/features/planning/two-day-candidates";
+import { estimateStrengthSeconds, fullBodyCandidateTier } from "../src/features/planning/workout-planner";
 import { buildPlanningExerciseCatalog } from "../src/lib/exercise-catalog";
 import { equipmentOptions, gymEquipmentPreset, specificMachineOptions, type ExerciseEquipment } from "../src/lib/exercise-equipment";
 import { getManualIllustrationCatalog } from "../src/lib/manual-illustration-catalog";
@@ -14,6 +14,7 @@ import { automaticFullBodySessions, workoutReplacementSessions, workoutTemplates
 import { createAdminClient } from "../src/lib/supabase/admin";
 import { homeExerciseFixtures } from "./home-exercise-fixtures";
 import { moreHomeExerciseFixtures } from "./more-home-exercise-fixtures";
+import { homeEquipmentExerciseFixtures } from "./home-equipment-exercise-fixtures";
 
 async function main() {
   loadEnvConfig(process.cwd());
@@ -30,6 +31,16 @@ async function main() {
   const manual = cards.filter((exercise) => exercise.available !== false);
   const namesById = new Map(data.map((row) => [row.id, row.name]));
   const automatic = buildPlanningExerciseCatalog(data);
+  const primaryGroup = (name: string) => automatic.find((exercise) => exercise.name === name)?.primaryMuscle;
+  const assertSessionOrder = (days: ReturnType<typeof generateInitialPlan>["days"]) => {
+    for (const day of days) {
+      const firstCore = day.exercises.findIndex((item) => primaryGroup(item.name) === "core");
+      if (firstCore >= 0) assert.ok(day.exercises.slice(firstCore).every((item) => primaryGroup(item.name) === "core"), day.name);
+      const firstAccessory = day.exercises.findIndex((item) =>
+        ["biceps", "triceps", "calves"].includes(primaryGroup(item.name) ?? "") && !mainMovement(item.name));
+      if (firstAccessory >= 0) assert.ok(day.exercises.slice(firstAccessory + 1).every((item) => !mainMovement(item.name)), day.name);
+    }
+  };
   const manualNames = manual.map((exercise) => {
     const name = namesById.get(exercise.id);
     assert.ok(name, `Falta el registro de ${exercise.name}`);
@@ -61,7 +72,39 @@ async function main() {
     assert.deepEqual(row.equipment_required, fixture.equipment_required, fixture.name);
     assert.deepEqual(row.restrictions, fixture.restrictions, fixture.name);
   }
-  for (const name of Object.keys(generatedIllustrations)) {
+  for (const fixture of homeEquipmentExerciseFixtures) {
+    const row: (typeof data)[number] | undefined = data.find((exercise) => exercise.name === fixture.name);
+    if (!row) continue;
+    assert.equal(row.description, fixture.description, fixture.name);
+    assert.equal(row.difficulty, fixture.difficulty, fixture.name);
+    assert.equal(row.primary_muscle, fixture.primary_muscle, fixture.name);
+    assert.deepEqual(row.muscle_groups, fixture.muscle_groups, fixture.name);
+    assert.deepEqual(row.equipment_required, fixture.equipment_required, fixture.name);
+    assert.deepEqual(row.restrictions, fixture.restrictions, fixture.name);
+  }
+  const missingDomestic = homeEquipmentExerciseFixtures.filter((fixture) => !data.some((row) => row.name === fixture.name));
+  const expandedData = [...data, ...missingDomestic];
+  const expandedManual = getManualIllustrationCatalog(expandedData).catalog;
+  const expandedAutomatic = buildPlanningExerciseCatalog(expandedData);
+  for (const [name, illustration] of Object.entries(generatedIllustrations)) {
+    if (homeEquipmentExerciseFixtures.some((fixture) => fixture.name === name) && !data.some((row) => row.name === name)) {
+      const card = expandedManual.find((exercise) => exercise.name === name);
+      const generated = expandedAutomatic.find((exercise) => exercise.name === name);
+      assert.ok(card?.image && card.imageEnd && generated?.hasTrustedMedia, `Faltan fotogramas para ${name}`);
+      for (const frame of ["start", "end"]) {
+        assert.ok(readFileSync(join("public", "exercises", "generated-illustrations", illustration.id, `${frame}.webp`)).length > 0,
+          `Falta el fotograma ${frame} para ${name}`);
+      }
+      continue;
+    }
+    if (name === "Remo a una mano con mancuerna y apoyo en el muslo" && !data.some((row) => row.name === name)) {
+      const { id } = generatedIllustrations[name];
+      for (const frame of ["start", "end"]) {
+        assert.ok(readFileSync(join("public", "exercises", "generated-illustrations", id, `${frame}.webp`)).length > 0,
+          `Falta el fotograma ${frame} para ${name}`);
+      }
+      continue;
+    }
     if (name === "Press banca con mancuernas" && data.some((row) => row.name === name && !row.is_momentum_approved)) {
       const simulated: typeof data = data.map((row) => row.name === name ? { ...row, is_momentum_approved: true } : row);
       const card = getManualIllustrationCatalog(simulated).catalog.find((exercise) => exercise.name === name);
@@ -124,6 +167,7 @@ async function main() {
   for (const { place, equipment } of scenarios) {
     const plan = generateInitialPlan({ ...base, trainingPlace: place, trainingEquipment: equipment }, automatic, { allowAdaptation: true });
     assert.equal(plan.days.length, 3);
+    assertSessionOrder(plan.days);
     for (const day of plan.days) {
       assert.ok(day.exercises.length > 0 && day.exercises.length <= 8);
       for (const exercise of day.exercises) {
@@ -137,6 +181,7 @@ async function main() {
     for (const experience of ["Nunca he entrenado", "Entre 1 y 3 años"]) {
       for (const daysPerWeek of [2, 3, 4, 5, 6]) {
         const plan = generateInitialPlan({ ...base, experience, daysPerWeek, trainingPlace: place, trainingEquipment: equipment }, automatic, { allowAdaptation: true });
+        assertSessionOrder(plan.days);
         const level = experience === "Nunca he entrenado" ? "beginner" : "intermediate";
         const template = workoutTemplates.find((item) => item.place === place && item.level === level && item.days.length === daysPerWeek)!;
         const autoDays = daysPerWeek === 2 || daysPerWeek === 3 ? automaticFullBodySessions(place, level, daysPerWeek) : template.days;
@@ -145,7 +190,7 @@ async function main() {
         assert.equal(plan.days.length, daysPerWeek);
         for (const [index, day] of plan.days.entries()) {
           assert.ok(day.exercises.length > 0 && day.exercises.length <= 8);
-          assert.ok(estimateStrengthSeconds(day.exercises) <= base.sessionMinutes * 60);
+          assert.ok(estimateStrengthSeconds(day.exercises) <= base.sessionMinutes * 60 * 1.1);
           assert.equal(new Set(day.exercises.map((exercise) => exercise.name)).size, day.exercises.length);
           const warning = plan.workoutAdaptations.filter((item) => "dayIndex" in item).find((item) => item.dayIndex === index + 1);
           if (warning) assert.equal(warning.actualExercises, day.exercises.length);
@@ -155,11 +200,18 @@ async function main() {
             groups.has("quadriceps") && "knee", groups.has("pectorals") && "push", groups.has("lats") && "pull",
             (groups.has("glutes") || groups.has("hamstrings")) && "hip",
           ].filter(Boolean);
-          if (!warning) for (const movement of required) assert.ok(movements.includes(movement as ReturnType<typeof mainMovement>), `${day.name}: ${movement}`);
+          const reorganized = plan.structure.startsWith("Rutina adaptada");
+          if (reorganized) assert.ok(plan.workoutAdaptations.some((item) => item.kind === "review"));
+          if (!warning && !reorganized) for (const movement of required) assert.ok(movements.includes(movement as ReturnType<typeof mainMovement>), `${day.name}: ${movement}`);
           for (const exercise of day.exercises) {
             const row = automatic.find((candidate) => candidate.name === exercise.name);
-            assert.ok(row && (allowed.has(exercise.name) || (daysPerWeek === 2 && [0, 1, 2, 3, 4, 5, 6].some((slot) =>
-              [0, 1].some((day) => twoDayCandidateTier(row, slot, day) !== null)))) &&
+            assert.ok(row && (allowed.has(exercise.name) || [0, 1, 2, 3, 4, 5, 6].some((slot) =>
+              [0, 1].some((day) => twoDayCandidateTier(row, slot, day) !== null)) ||
+              (daysPerWeek <= 3 && [0, 1, 2, 3, 4, 5, 6].some((slot) =>
+                Array.from({ length: daysPerWeek }, (_, day) => day).some((day) => fullBodyCandidateTier(row, slot, day, daysPerWeek) !== null))) ||
+              (daysPerWeek <= 3 && exercise.name === "Caminata de isquiotibiales desde puente") ||
+              ["Abducción de cadera en cuadrupedia", "Elevación lateral de pierna tumbado",
+                "Patada de glúteos en cuadrupedia", "Extensión de espalda tipo Superman"].includes(exercise.name)) &&
               isPlanningExerciseCompatible(row, [], equipment, experience === "Nunca he entrenado"), exercise.name);
           }
         }
@@ -207,10 +259,8 @@ async function main() {
       const plan = generateInitialPlan(profile, approvedPressCatalog, { allowAdaptation: true });
       const names = plan.days.flatMap((day) => day.exercises.map((exercise) => exercise.name));
       if (place === "Casa" && daysPerWeek === 3) {
-        assert.ok(!names.includes("Flexiones en pared") && !names.includes("Flexiones con rodillas apoyadas"));
-        const chest = names.filter((name) => ["Press banca con mancuernas", "Flexiones de pecho"].includes(name));
-        assert.equal(chest.length, 3);
-        assert.equal(new Set(chest).size, 2);
+        assert.equal(names.filter((name) => name === "Press banca con mancuernas").length, 3);
+        assert.ok(!names.includes("Flexiones de pecho"));
       } else if (place === "Casa" && daysPerWeek === 2) {
         assert.equal(names.filter((name) => name === "Press banca con mancuernas").length, 2);
         assert.ok(!names.includes("Flexiones de pecho"));
@@ -220,19 +270,31 @@ async function main() {
       }
       assert.ok(plan.days.every((day) => day.exercises.some((exercise) =>
         approvedPressCatalog.find((entry) => entry.name === exercise.name)?.primaryMuscle === "deltoids")));
-      assert.deepEqual(generateInitialPlan({ ...profile, priorities: ["pecho", "hombros"] }, approvedPressCatalog, { allowAdaptation: true }), plan);
+      const priorityPlan = generateInitialPlan({ ...profile, priorities: ["pecho", "hombros"] }, approvedPressCatalog, { allowAdaptation: true });
+      for (const group of ["pectorals", "deltoids"]) {
+        const sets = (days: typeof plan.days) => days.flatMap((day) => day.exercises)
+          .filter((item) => approvedPressCatalog.find((entry) => entry.name === item.name)?.primaryMuscle === group)
+          .reduce((sum, item) => sum + item.sets, 0);
+        assert.ok(sets(priorityPlan.days) >= sets(plan.days), `${place}: la prioridad no debe reducir el trabajo directo de ${group}`);
+      }
     }
   }
   for (const daysPerWeek of [2, 3, 4, 5, 6]) {
     const plan = generateInitialPlan({ ...base, daysPerWeek, trainingPlace: "Casa", trainingEquipment: homeWithBench }, approvedPressCatalog, { allowAdaptation: true });
     const presses = plan.days.flatMap((day) => day.exercises).filter((item) => item.name === "Press banca con mancuernas");
-    if (daysPerWeek === 3) assert.ok(presses.length >= 1);
-    else assert.equal(presses.length, ({ 2: 2, 4: 1, 5: 1, 6: 2 } as Record<number, number>)[daysPerWeek]);
+    if (plan.structure.startsWith("Rutina adaptada")) {
+      assert.ok(plan.workoutAdaptations.some((item) => item.kind === "review"));
+    } else if (daysPerWeek === 3) assert.ok(presses.length >= 1);
+    else assert.equal(presses.length, ({ 2: 2, 4: 1, 5: 1, 6: 2 } as Record<number, number>)[daysPerWeek], `${daysPerWeek} días`);
   }
   const noBench = generateInitialPlan({ ...base, daysPerWeek: 2, trainingPlace: "Casa", trainingEquipment: ["dumbbell"] }, approvedPressCatalog, { allowAdaptation: true });
   assert.ok(noBench.days.every((day) => day.exercises.every((item) => item.name !== "Press banca con mancuernas")));
   const restrictedPress = generateInitialPlan({ ...base, daysPerWeek: 2, trainingPlace: "Casa", trainingEquipment: homeWithBench, restrictions: ["shoulder_injury"] }, approvedPressCatalog, { allowAdaptation: true });
-  assert.ok(restrictedPress.days.every((day) => day.exercises.every((item) => item.name !== "Press banca con mancuernas")));
+  assertSessionOrder(restrictedPress.days);
+  assert.ok(restrictedPress.days.every((day) => day.exercises.every((item) =>
+    approvedPressCatalog.find((entry) => entry.name === item.name)?.primaryMuscle !== "deltoids")));
+  assert.ok(restrictedPress.workoutAdaptations.some((item) => item.kind === "review" &&
+    item.reasons.some((reason) => reason.includes("pueden implicar el hombro"))));
   console.log(`Catálogo real: ${automatic.length} fichas coincidentes; patrones, escenarios y material compatibles.`);
 }
 

@@ -6,13 +6,17 @@ import { useRef, useState } from "react";
 
 import { AppHeader } from "@/components/app-header";
 import { EquipmentSelector } from "@/components/equipment-selector";
+import { WorkoutDistributionSelector } from "@/components/workout-distribution-selector";
+import { adaptationsFromSnapshot, WorkoutAdaptationNotice } from "@/components/workout-adaptation-notice";
 import { QuestionnaireOption, QuestionnaireStep, questionnairePrimary } from "@/components/questionnaire-workspace";
-import { checkinRecommendationSchema, checkinResultSchema, type CheckinRecommendation } from "@/features/planning/checkin-proposal";
+import { checkinRecommendationSchema, checkinResultSchema, type CheckinRecommendation, type CheckinResult } from "@/features/planning/checkin-proposal";
+import { estimateStrengthSeconds } from "@/features/planning/strength-estimate";
 import { foodRestrictionOptions } from "@/lib/food-restrictions";
 import { equipmentFromLabels, homeEquipmentLabelsFromValues, homeEquipmentOptions, type ExerciseEquipment } from "@/lib/exercise-equipment";
 import { injuryOptions } from "@/lib/injuries";
-import { priorityOptions, togglePrioritySelection } from "@/lib/priorities";
+import { priorityOptions, priorityQuestionDescription, togglePrioritySelection } from "@/lib/priorities";
 import { trainingPlaces, type TrainingPlace } from "@/lib/training-place";
+import type { FiveDayDistribution, FourDayDistribution, SixDayDistribution, WorkoutDistribution } from "@/lib/workout-distribution";
 import { continuityOptions, experienceOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
 
 const goalOptions = ["Ganar masa muscular", "Perder grasa", "Recomposición corporal", "Mantener peso", "Mejorar rendimiento", "Mejorar salud general"];
@@ -21,7 +25,7 @@ const durationOptions = ["30 minutos", "45 minutos", "60 minutos", "90 minutos"]
 const placeOptions = trainingPlaces.map((place) => place.value);
 const selfReportOptions = [
   { value: "bien" as const, label: "Mantener mi plan", description: "Conservar mi entrenamiento y mi alimentación sin generar versiones nuevas." },
-  { value: "actualizar" as const, label: "Actualizar mi plan", description: "Preparar una rutina con mis respuestas y generar una nueva dieta al activar el plan." },
+  { value: "actualizar" as const, label: "Actualizar mi plan", description: "Generar una rutina y una dieta con mis respuestas." },
 ];
 
 type CheckinWizardProps = {
@@ -30,6 +34,10 @@ type CheckinWizardProps = {
   initialContinuity: string | null;
   initialTechnique: string | null;
   initialDaysPerWeek: number;
+  initialWorkoutDistribution: WorkoutDistribution;
+  initialWorkoutDistributionFour: FourDayDistribution;
+  initialWorkoutDistributionFive: FiveDayDistribution;
+  initialWorkoutDistributionSix: SixDayDistribution;
   initialSessionDuration: number;
   initialTrainingPlace: TrainingPlace;
   initialTrainingEquipment: ExerciseEquipment[] | null;
@@ -49,22 +57,31 @@ const steps: Step[] = [
   { key: "continuity", title: "¿Cómo ha sido tu entrenamiento de fuerza recientemente?", description: "La continuidad importa además de los años acumulados.", options: [...continuityOptions, undisclosedTrainingAnswer] },
   { key: "technique", title: "¿Cómo valoras tu experiencia técnica?", description: "Es una autoevaluación orientativa, no una valoración profesional.", options: [...techniqueOptions, undisclosedTrainingAnswer] },
   { key: "days", title: "¿Cuántos días puedes entrenar ahora?", description: "Puede que tu disponibilidad haya cambiado desde que empezaste.", options: daysOptions },
-  { key: "duration", title: "¿Cuánto tiempo tienes para fuerza por sesión?", description: "El tiempo es orientativo e incluye calentamiento y descansos. El cardio se añade aparte.", options: durationOptions },
+  { key: "distribution", title: "¿Cómo quieres organizar tus 3 días?", description: "Elige cómo repartir tu entrenamiento. Ambas opciones trabajan todo el cuerpo a lo largo de la semana.", options: [] },
+  { key: "distributionFour", title: "¿Cómo quieres organizar tus 4 días?", description: "Elige cómo repartir tu entrenamiento a lo largo de la semana.", options: [] },
+  { key: "distributionFive", title: "¿Cómo quieres organizar tus 5 días?", description: "Las dos opciones incluyen dos sesiones de piernas con distinto énfasis.", options: [] },
+  { key: "distributionSix", title: "¿Cómo quieres organizar tus 6 días?", description: "Elige cómo repartir las sesiones. Las dos opciones incluyen dos días de piernas con distinto énfasis.", options: [] },
+  { key: "duration", title: "¿Cuánto tiempo tienes para fuerza por sesión?", description: "Es orientativo y puede superarse hasta un 10 %. Incluye calentamiento y descansos; el cardio se añade aparte.", options: durationOptions },
   { key: "place", title: "¿Dónde entrenas ahora?", description: "Si cambiaste de gimnasio o entrenas en casa, lo tenemos en cuenta.", options: placeOptions },
   { key: "equipment", title: "¿Qué material tienes en casa?", description: "Marca el material básico del que dispones o elige «Sin material».", options: ["Sin material", ...homeEquipmentOptions.map((option) => option.label)] },
+  { key: "injuries", title: "¿Qué zonas debemos proteger en tu rutina?", description: "Tendremos en cuenta las restricciones registradas. Ante molestias o lesiones, consulta a un profesional.", options: injuryOptions },
   { key: "priorities", title: "¿Qué zonas te gustaría priorizar?", description: "Elige hasta dos o ninguna. El resto del cuerpo también seguirá formando parte de tu rutina.", options: ["Ninguna", ...priorityOptions] },
   { key: "foodRestrictions", title: "¿Qué alergias o intolerancias debemos tener en cuenta?", description: "Estas selecciones se aplicarán directamente a tu nueva dieta.", options: foodRestrictionOptions },
-  { key: "injuries", title: "¿Qué zonas debemos proteger en tu rutina?", description: "Tendremos en cuenta las restricciones registradas. Ante molestias o lesiones, consulta a un profesional.", options: injuryOptions },
-  { key: "selfReport", title: "¿Qué te gustaría hacer ahora?", description: "Elige cómo quieres continuar. Nada cambia hasta que lo confirmes.", options: selfReportOptions.map((option) => option.label) },
+  { key: "selfReport", title: "¿Qué te gustaría hacer ahora?", description: "Elige si prefieres conservar tu plan o actualizarlo con tus respuestas.", options: selfReportOptions.map((option) => option.label) },
 ];
 
-export function CheckinWizard({ initialGoal, initialExperience, initialContinuity, initialTechnique, initialDaysPerWeek, initialSessionDuration, initialTrainingPlace, initialTrainingEquipment, initialInjuries, initialFoodRestrictions, initialPriorities, mode, email, name }: CheckinWizardProps) {
+export function CheckinWizard({ initialGoal, initialExperience, initialContinuity, initialTechnique, initialDaysPerWeek, initialWorkoutDistribution, initialWorkoutDistributionFour, initialWorkoutDistributionFive, initialWorkoutDistributionSix, initialSessionDuration, initialTrainingPlace, initialTrainingEquipment, initialInjuries, initialFoodRestrictions, initialPriorities, mode, email, name }: CheckinWizardProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [goal, setGoal] = useState(initialGoal);
   const [experience, setExperience] = useState(initialExperience);
   const [continuity, setContinuity] = useState(initialContinuity ?? "");
   const [technique, setTechnique] = useState(initialTechnique ?? "");
   const [days, setDays] = useState(`${initialDaysPerWeek} días`);
+  const [distribution, setDistribution] = useState<WorkoutDistribution>(initialWorkoutDistribution);
+  const [distributionFour, setDistributionFour] = useState<FourDayDistribution | null>(initialWorkoutDistributionFour === "automatic" ? null : initialWorkoutDistributionFour);
+  const [distributionFive, setDistributionFive] = useState<FiveDayDistribution | null>(initialWorkoutDistributionFive === "automatic" ? null : initialWorkoutDistributionFive);
+  const [distributionSix, setDistributionSix] = useState<SixDayDistribution | null>(initialWorkoutDistributionSix === "automatic" ? null : initialWorkoutDistributionSix);
+  const selectedSix = distributionSix ?? (days === "6 días" && initialDaysPerWeek !== 6 ? "push_pull_legs" : null);
   const [duration, setDuration] = useState(`${initialSessionDuration} minutos`);
   const [place, setPlace] = useState(initialTrainingPlace);
   const [equipment, setEquipment] = useState<string[]>(initialTrainingEquipment === null ? [] : initialTrainingEquipment.length ? homeEquipmentLabelsFromValues(initialTrainingEquipment) : ["Sin material"]);
@@ -76,7 +93,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
   const [isActivating, setIsActivating] = useState(false);
   const [loadingStageIndex, setLoadingStageIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ action: string; changed: string[]; result?: { adjusted: boolean } } | null>(null);
+  const [result, setResult] = useState<CheckinResult | null>(null);
   const [recommendation, setRecommendation] = useState<CheckinRecommendation | null>(null);
   const stageTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const preparationStages = [
@@ -91,13 +108,17 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
     : preparationStages;
 
   const contextualSelfReportOptions = mode === "workout"
-    ? [{ value: "bien" as const, label: "Mantener mi rutina", description: "Conservar mi rutina actual sin generar una nueva." }, { value: "actualizar" as const, label: "Actualizar mi rutina", description: "Preparar una nueva rutina con mis respuestas y decidir si activarla." }]
+    ? [{ value: "bien" as const, label: "Mantener mi rutina", description: "Conservar mi rutina actual sin generar una nueva." }, { value: "actualizar" as const, label: "Actualizar mi rutina", description: "Generar una nueva rutina con mis respuestas." }]
     : mode === "nutrition"
       ? [{ value: "bien" as const, label: "Mantener mi alimentación", description: "Conservar mi dieta actual sin generar una nueva." }, { value: "actualizar" as const, label: "Actualizar mi alimentación", description: "Generar una nueva dieta con mis respuestas cuando lo confirme." }]
       : selfReportOptions;
   const visibleSteps = steps
     .filter((item) => mode === "general" || (mode === "workout" ? item.key !== "foodRestrictions" : ["goal", "foodRestrictions", "selfReport"].includes(item.key)))
     .filter((item) => item.key !== "equipment" || place === "Casa")
+    .filter((item) => item.key !== "distribution" || days === "3 días")
+    .filter((item) => item.key !== "distributionFour" || days === "4 días")
+    .filter((item) => item.key !== "distributionFive" || days === "5 días")
+    .filter((item) => item.key !== "distributionSix" || days === "6 días")
     .map((item) => item.key === "selfReport" ? { ...item, options: contextualSelfReportOptions.map((option) => option.label) } : item);
   const step = visibleSteps[currentIndex];
   const progress = Math.round(((currentIndex + 1) / visibleSteps.length) * 100);
@@ -162,6 +183,10 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
         trainingContinuity: continuity === undisclosedTrainingAnswer ? null : continuity,
         trainingTechnique: technique === undisclosedTrainingAnswer ? null : technique,
         priorities: priorities.filter((label) => label !== "Ninguna"),
+        workoutDistribution: distribution,
+        workoutDistributionFour: distributionFour ?? initialWorkoutDistributionFour,
+        workoutDistributionFive: distributionFive ?? initialWorkoutDistributionFive,
+        workoutDistributionSix: selectedSix ?? initialWorkoutDistributionSix,
       } : {}),
       daysPerWeek: Number(days.match(/\d+/)?.[0] ?? 3),
       sessionDuration: Number(duration.match(/\d+/)?.[0] ?? 60),
@@ -188,7 +213,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
       if (!parsed.success) throw new Error("No hemos podido confirmar el resultado. Comprueba tu plan antes de intentarlo de nuevo.");
       setResult(parsed.data);
     } catch (caught) {
-      setError(confirm && (caught instanceof TypeError || caught instanceof SyntaxError)
+      setError((confirm || selfReport === "actualizar") && (caught instanceof TypeError || caught instanceof SyntaxError)
         ? "No hemos podido confirmar el resultado. Comprueba tu perfil y tu plan antes de intentarlo de nuevo."
         : caught instanceof Error ? caught.message : "No hemos podido guardar tu revisión. Inténtalo de nuevo.");
     } finally {
@@ -198,6 +223,18 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
   }
 
   function goNext() {
+    if (step.key === "distributionFour" && !distributionFour) {
+      setError("Elige cómo quieres distribuir tus cuatro días.");
+      return;
+    }
+    if (step.key === "distributionFive" && !distributionFive) {
+      setError("Elige cómo quieres distribuir tus cinco días.");
+      return;
+    }
+    if (step.key === "distributionSix" && !selectedSix) {
+      setError("Elige cómo quieres distribuir tus seis días.");
+      return;
+    }
     if (step.key === "priorities" && priorities.filter((label) => label !== "Ninguna").length > 2) {
       setError("Selecciona como máximo dos prioridades para continuar.");
       return;
@@ -241,7 +278,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
       <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{copy.title}</h1>
       <p className="mt-4 max-w-lg leading-7 text-[#647b82]">{copy.text}</p>
       {recommendation.error && <p role="alert" className="mt-4 text-sm font-semibold text-[#a64e3c]">{recommendation.error}</p>}
-      {recommendation.days && <details className="mt-6 w-full rounded-2xl border border-[#e1e9eb] bg-white p-4 text-left"><summary className="cursor-pointer text-sm font-semibold text-[#08786f]">Ver ejercicios propuestos</summary><div className="mt-4 space-y-4">{recommendation.days.map((day, index) => <div key={`${day.name}-${index}`}><p className="text-sm font-semibold">{day.name}</p><ul className="mt-2 space-y-1 text-sm text-[#647b82]">{day.exercises.map((exercise) => <li key={exercise.name}>{exercise.name} · {exercise.sets} × {exercise.repetitions} · {exercise.restSeconds} s descanso</li>)}</ul></div>)}</div></details>}
+      {recommendation.days && <details className="mt-6 w-full rounded-2xl border border-[#e1e9eb] bg-white p-4 text-left"><summary className="cursor-pointer text-sm font-semibold text-[#08786f]">Ver ejercicios propuestos</summary><div className="mt-4 space-y-4">{recommendation.days.map((day, index) => <div key={`${day.name}-${index}`}><p className="text-sm font-semibold">{day.name} · {Math.ceil(estimateStrengthSeconds(day.exercises) / 60)} min aprox.</p><ul className="mt-2 space-y-1 text-sm text-[#647b82]">{day.exercises.map((exercise) => <li key={exercise.name}>{exercise.name} · {exercise.sets} × {exercise.repetitions} · {exercise.restSeconds} s descanso</li>)}</ul></div>)}</div></details>}
       {recommendation.adaptationNotes?.map((note) => <p key={note} className="mt-3 max-w-lg text-sm text-[#68736b]">{note}</p>)}
       {recommendation.recommendation === "keep_plan" && recommendation.structuralChange && <p className="mt-4 max-w-lg text-sm text-[#805321]">Si han cambiado tus lesiones, material o restricciones alimentarias, el plan actual podría no ser adecuado. Revísalo antes de seguir utilizándolo.</p>}
       {mode !== "nutrition" && !recommendation.adaptationNotes?.length && injuries.some((injury) => injury !== "Ninguna") && <p className="mt-4 max-w-lg text-sm text-[#68736b]">Si tienes molestias o lesiones, consulta a un profesional antes de entrenar.</p>}
@@ -269,6 +306,7 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
           </span>
           <h1 className="mt-8 text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{isActivating ? result ? (mode === "general" ? "Plan activado." : "Rutina activada.") : (mode === "general" ? "Activando tu plan..." : "Activando tu rutina...") : result ? "Revisión completada." : loadingStages[loadingStageIndex]}</h1>
           <p className="mt-3 max-w-md text-[#647b82]">{result ? (messages[result.action] ?? "Hemos guardado tu revisión.") : isActivating ? "Estamos comprobando la propuesta y guardando tus cambios." : "Estamos recalculando tu plan con tus nuevos datos."}</p>
+          {result?.adaptations !== undefined && <div className="mt-6 w-full"><WorkoutAdaptationNotice adaptations={adaptationsFromSnapshot({ workout_adaptations: result.adaptations })} /></div>}
           {result && mode !== "general" && result.changed.includes("objetivo") && <p className="mt-3 max-w-md text-sm text-[#805321]">{mode === "workout" ? "Tu dieta" : "Tu rutina"} sigue igual y está pendiente de revisión por el cambio de objetivo.</p>}
           <div className="mt-8 h-2 w-full max-w-sm overflow-hidden rounded-full bg-[#e7efed]"><div className="h-full rounded-full bg-[#08786f] transition-all duration-500" style={{ width: `${loadingProgress}%` }} /></div>
           {!result && <p className="mt-3 text-xs text-[#71858c]">Las etapas son orientativas y no indican progreso medido.</p>}
@@ -296,8 +334,8 @@ export function CheckinWizard({ initialGoal, initialExperience, initialContinuit
       <div className="mx-auto max-w-5xl">
         <AppHeader email={email} name={name} variant="dashboard" />
         <p className="mt-6 max-w-xl text-sm leading-6 text-[#647b82]">{mode === "workout" ? "Revisaremos tu información para adaptar tu rutina. Tu dieta se mantendrá sin cambios." : mode === "nutrition" ? "Revisaremos tu información para adaptar tu dieta. Tu rutina se mantendrá sin cambios." : "Revisaremos tus datos para comprobar si conviene actualizar tu rutina, tu dieta o ambas."}</p>
-        <QuestionnaireStep category={`${mode === "workout" ? "Actualización de entrenamiento" : mode === "nutrition" ? "Actualización de nutrición" : "Revisión general del plan"} · Paso ${currentIndex + 1} de ${visibleSteps.length}`} title={step.title} description={step.description} progress={progress} onBack={() => setCurrentIndex((index) => Math.max(index - 1, 0))} onNext={goNext} backDisabled={currentIndex === 0 || isSaving} nextDisabled={isSaving} saving={isSaving} nextLabel={currentIndex === visibleSteps.length - 1 ? "Terminar revisión" : "Siguiente"} status={error ? <p role="alert" className="mt-6 text-sm font-medium text-[#a64e3c]">{error}</p> : null}>
-          {step.key === "equipment" ? <EquipmentSelector selected={equipment} onSelect={select} variant="questionnaire" /> : <div className="mt-6 grid gap-2 sm:grid-cols-2">
+        <QuestionnaireStep category={`${mode === "workout" ? "Actualización de entrenamiento" : mode === "nutrition" ? "Actualización de nutrición" : "Revisión general del plan"} · Paso ${currentIndex + 1} de ${visibleSteps.length}`} title={step.title} description={step.key === "priorities" ? priorityQuestionDescription(step.description, injuries) : step.description} progress={progress} onBack={() => setCurrentIndex((index) => Math.max(index - 1, 0))} onNext={goNext} backDisabled={currentIndex === 0 || isSaving} nextDisabled={isSaving} saving={isSaving} nextLabel={currentIndex === visibleSteps.length - 1 ? "Terminar revisión" : "Siguiente"} status={error ? <p role="alert" className="mt-6 text-sm font-medium text-[#a64e3c]">{error}</p> : null}>
+          {step.key === "equipment" ? <EquipmentSelector selected={equipment} onSelect={select} variant="questionnaire" /> : step.key === "distribution" ? <WorkoutDistributionSelector days={3} value={distribution} onChange={setDistribution} /> : step.key === "distributionFour" ? <WorkoutDistributionSelector days={4} value={distributionFour} onChange={setDistributionFour} /> : step.key === "distributionFive" ? <WorkoutDistributionSelector days={5} value={distributionFive} onChange={setDistributionFive} /> : step.key === "distributionSix" ? <WorkoutDistributionSelector days={6} value={selectedSix} onChange={setDistributionSix} /> : <div className="mt-6 grid gap-2 sm:grid-cols-2">
             {step.options.map((option) => {
               const currentValue = valueByKey[step.key];
               const selected = Array.isArray(currentValue) ? currentValue.includes(option) : currentValue === option;

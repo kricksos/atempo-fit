@@ -9,7 +9,7 @@ import { usePrefersReducedMotion } from "@/lib/use-reduced-motion";
 import { motion } from "framer-motion";
 import { useCallback, useState } from "react";
 
-export type WorkoutExercise = { id: string; name: string; sets: number; repetitions: string; restSeconds: number; media: [string, string] | null; illustration: boolean };
+export type WorkoutExercise = { id: string; name: string; sets: number; repetitions: string; restSeconds: number; media: [string, string] | null; illustration: boolean; description?: string | null };
 export type PreviousLog = { exerciseId: string; setNumber: number; weightKg: number; repetitions: number; durationSeconds: number | null };
 export type SetLog = { weightKg: number; repetitions: number; durationSeconds: number | null };
 type LogPayload = SetLog & { exerciseId: string; setNumber: number };
@@ -17,7 +17,7 @@ export type WorkoutSessionRequest =
   | { action: "start"; workoutDayId: string }
   | { action: "save"; sessionId: string; logs: LogPayload[] }
   | { action: "complete"; sessionId: string; durationMinutes: number; logs: LogPayload[] };
-type WorkoutPlayerProps = { workoutDayId: string; workoutName: string; exercises: WorkoutExercise[]; lastPerformance: PreviousLog[] } & (
+type WorkoutPlayerProps = { workoutDayId: string; workoutName: string; exercises: WorkoutExercise[]; lastPerformance: PreviousLog[]; hasInjury?: boolean } & (
   | { mode?: "real" }
   | { mode: "preview"; requestSession: (request: WorkoutSessionRequest) => Promise<Response> }
 );
@@ -203,9 +203,10 @@ export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
         restSeconds: exercise.restSeconds,
         media: exercise.media,
         illustration: exercise.illustration,
+        description: exercise.description,
       };
     });
-    return <WorkoutIntro workoutName={workoutName} exercises={overviewExercises} onStart={startWorkout} isBusy={isBusy} error={error} navigation={<NavigationLink href="/dashboard" kind="back" className="border-transparent bg-transparent px-0 text-[#c5d8df] shadow-none hover:border-transparent hover:bg-transparent hover:text-white focus-visible:outline-[#20b9a2]">Volver al dashboard</NavigationLink>} />;
+    return <WorkoutIntro workoutName={workoutName} exercises={overviewExercises} onStart={startWorkout} isBusy={isBusy} error={error} hasInjury={props.hasInjury} navigation={<NavigationLink href="/dashboard" kind="back" className="border-transparent bg-transparent px-0 text-[#c5d8df] shadow-none hover:border-transparent hover:bg-transparent hover:text-white focus-visible:outline-[#20b9a2]">Volver al dashboard</NavigationLink>} />;
   }
 
   const progress = ((activeIndex + 1) / exercises.length) * 100;

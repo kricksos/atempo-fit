@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { OrbitCompletion, OrbitSession } from "../src/components/workout-orbit-session";
 import type { WorkoutExercise } from "../src/components/workout-player-rebuilt";
 
-const exercise: WorkoutExercise = { id: "squat", name: "Sentadilla", sets: 1, repetitions: "8-12", restSeconds: 90, media: null, illustration: false };
+const exercise: WorkoutExercise = { id: "squat", name: "Sentadilla", sets: 1, repetitions: "8-12", restSeconds: 90, media: null, illustration: false, description: "Sujeta el recipiente con firmeza." };
 const common = {
   workoutName: "Ejemplo",
   exercise,
@@ -30,6 +30,7 @@ assert.match(strength, /Peso en kg, serie 1/);
 assert.match(strength, /Repeticiones, serie 1/);
 assert.match(strength, /20 kg × 10/);
 assert.match(strength, /Descanso: 90 s/);
+assert.match(strength, /Sujeta el recipiente con firmeza/);
 assert.match(strength, /Iniciar descanso/);
 assert.match(strength, /Siguiente ejercicio/);
 

@@ -11,6 +11,7 @@ export type WorkoutOverviewExercise = {
   restSeconds: number;
   media: [string, string] | null;
   illustration: boolean;
+  description?: string | null;
 };
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#20b9a2]";
@@ -45,6 +46,7 @@ function QuickOverview({ exercises }: { exercises: WorkoutOverviewExercise[] }) 
     {exercise.media && <p className="px-5 pt-3 text-[11px] leading-4 text-[#abc4c7]">{exercise.illustration ? "Ilustración orientativa con IA; no es una guía técnica." : "Demostración del movimiento."}</p>}
     <div className="px-5 pb-5 pt-4">
       <h2 className="text-2xl font-semibold">{exercise.name}</h2><p className="mt-2 text-sm text-[#b8ced1]">{exercise.prescription}</p><p className="mt-2 flex items-center gap-2 text-sm text-[#b8ced1]"><Clock3 size={15} aria-hidden="true" /> Descanso entre series: {exercise.restSeconds} s</p>
+      {exercise.description && <p className="mt-3 text-sm leading-6 text-[#c5dddd]">{exercise.description}</p>}
       {exercises.length > 1 && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
         <p className="text-xs text-[#b8ced1]">{reducedMotion ? "Movimiento reducido · avance manual" : manual ? "Avance manual · usa las flechas" : "Resumen automático"}</p>
         <div className="flex items-center gap-2">
@@ -57,13 +59,14 @@ function QuickOverview({ exercises }: { exercises: WorkoutOverviewExercise[] }) 
   </div>;
 }
 
-export function WorkoutIntro({ workoutName, exercises, onStart, navigation, isBusy = false, error }: {
+export function WorkoutIntro({ workoutName, exercises, onStart, navigation, isBusy = false, error, hasInjury = false }: {
   workoutName: string;
   exercises: WorkoutOverviewExercise[];
   onStart: () => void;
   navigation: ReactNode;
   isBusy?: boolean;
   error?: string | null;
+  hasInjury?: boolean;
 }) {
   return <main className="min-h-screen overflow-hidden bg-[#0c202a] text-white">
     <header className="border-b border-white/10 px-5 sm:px-8"><div className="mx-auto flex max-w-6xl items-center justify-between gap-4 py-4">{navigation}<span className="text-sm font-bold tracking-tight">atempo<span className="text-[#9df0dc]">.</span> fit</span></div></header>
@@ -73,6 +76,7 @@ export function WorkoutIntro({ workoutName, exercises, onStart, navigation, isBu
       <div className="relative grid items-center gap-9 lg:grid-cols-[0.9fr_1.1fr] lg:gap-12">
         <div><p className="break-words text-sm text-[#a3bdc3]">{workoutName}</p><h1 className="mt-4 text-4xl font-semibold leading-[1.03] tracking-[-0.06em] sm:text-6xl">Tu momento.<br /><span className="text-[#9df0dc]">Tu ritmo.</span></h1><p className="mt-5 max-w-sm text-sm leading-7 text-[#a8c0c6]">Todo preparado para comenzar. Concéntrate en el movimiento; nosotros te acompañamos serie a serie.</p>
           <aside className="mt-6 max-w-md rounded-2xl border border-[#d7a65a]/35 bg-[#a96e29]/10 p-4"><h2 className="flex items-center gap-2 text-sm font-bold text-[#ffdb9c]"><CircleAlert size={18} aria-hidden="true" /> Antes de empezar: calienta</h2><p className="mt-2 text-sm leading-6 text-[#ead8b9]">Realiza un calentamiento general y movimientos específicos. En ejercicios con carga, empieza con poco peso y auméntalo gradualmente hasta tu carga de trabajo, manteniendo una técnica controlada. Esto prepara el cuerpo y puede ayudar a reducir el riesgo de lesión.</p></aside>
+          {hasInjury && <aside className="mt-4 max-w-md rounded-2xl border border-[#d7a65a]/35 bg-[#a96e29]/10 p-4"><h2 className="flex items-center gap-2 text-sm font-bold text-[#ffdb9c]"><CircleAlert size={18} aria-hidden="true" /> Ten en cuenta tu lesión o molestia</h2><p className="mt-2 text-sm leading-6 text-[#ead8b9]">Revisa esta sesión con un profesional sanitario antes de entrenar; los filtros no garantizan que los ejercicios sean adecuados para ti. Si un ejercicio provoca dolor o síntomas, detente y consulta con un profesional.</p></aside>}
           <button type="button" onClick={onStart} disabled={isBusy || exercises.length === 0} className={`mt-6 inline-flex min-h-12 items-center justify-center gap-3 rounded-full bg-[#9df0dc] px-6 text-sm font-bold text-[#103c3b] transition hover:-translate-y-0.5 hover:bg-[#c4ffef] disabled:opacity-60 ${focus}`}>{isBusy ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <Play size={16} fill="currentColor" aria-hidden="true" />} Comenzar entrenamiento <ArrowRight size={16} aria-hidden="true" /></button>
           {error && <p role="alert" className="mt-4 rounded-xl border border-[#efb4a1]/35 bg-[#913d30]/20 px-4 py-3 text-sm text-[#ffd4c7]">{error}</p>}
           <p className="mt-5 text-xs text-[#8faab0]">Registra tus series durante la sesión.</p></div>

@@ -1,5 +1,7 @@
-import { ArrowRight, Check, CircleAlert, Clock3, Dumbbell } from "lucide-react";
+import { ArrowRight, Check, Clock3, Dumbbell } from "lucide-react";
 import Link from "next/link";
+
+import { DashboardNotice, dashboardNoticeActionClassName } from "@/components/dashboard-notice";
 
 export const pulsoBackground = "linear-gradient(120deg, #102432 0%, #173c49 65%, #18515a 100%)";
 export const pulsoTrainingBackground = "linear-gradient(120deg, #102432 0%, #173f4a 65%, #16575d 100%)";
@@ -27,10 +29,7 @@ type NextStepPanelProps = {
 };
 
 export function PlanReviewNotice({ message, href, action }: { message?: string; href: string; action: string }) {
-  return <div role="status" className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#ecd9ad] bg-[#fffbf2] px-4 py-3.5">
-    <div className="flex items-start gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#f7ebd0] text-[#8b5a13]"><CircleAlert size={18} aria-hidden="true" /></span><div><p className="text-sm font-semibold text-[#684a20]">Tu plan necesita atención</p><p className="mt-1 text-xs leading-5 text-[#735f42]">{message ?? "Revisa tu información antes de continuar."}</p></div></div>
-    <a href={href} className="ml-12 inline-flex min-h-10 items-center gap-1 text-xs font-semibold text-[#765016] hover:text-[#4f350d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8b5a13] sm:ml-0">{action} <ArrowRight size={14} aria-hidden="true" /></a>
-  </div>;
+  return <DashboardNotice title="Tu plan necesita atención" message={message ?? "Revisa tu información antes de continuar."} action={<a href={href} className={dashboardNoticeActionClassName}>{action} <ArrowRight size={14} aria-hidden="true" /></a>} />;
 }
 
 export function NextStepPanel({ completedToday, workoutLabel, workoutHref, hasProfile, workoutDetails, onPreviewAction, compact = false }: NextStepPanelProps) {

@@ -6,7 +6,7 @@ import { isPlanningExerciseCompatible, parsePlanningProfile } from "./engine";
 import { isTimedPrescription, mainMovement } from "./movement-patterns";
 import { completedNutritionDayCount } from "./nutrition-compliance";
 import { isExerciseStagnant, nextRepRange, nutritionStagnation, weeklyBuckets } from "./stagnation";
-import { directSetBudget, estimateStrengthSeconds } from "./workout-planner";
+import { estimateStrengthSeconds } from "./workout-planner";
 
 const WINDOW_DAYS = 21;
 const COMPLIANCE_THRESHOLD = 0.6;
@@ -107,12 +107,10 @@ export async function runPlanAdjustment(userId: string, mode: "workout" | "nutri
   if (allExercisesError) throw allExercisesError;
   const idByName = new Map((allExercises ?? []).map((exercise) => [exercise.name, exercise.id]));
   const eligibleByName = new Map(eligible.map((exercise) => [exercise.name, exercise]));
-  const weeklySets = new Map<string, number>();
   if (planningProfile) for (const exercise of workoutExercises ?? []) {
     const name = catalogById.get(exercise.exercise_id)?.name;
     const item = name ? eligibleByName.get(name) : undefined;
     if (!item?.primaryMuscle) throw new PlanAdjustmentAvailabilityError("No se puede comprobar la rutina actual con tu material, nivel y restricciones. Revisa el perfil o regenera la rutina antes de ajustarla.");
-    weeklySets.set(item.primaryMuscle, (weeklySets.get(item.primaryMuscle) ?? 0) + exercise.sets);
   }
 
   if (!canAdjustNutrition && stagnantExerciseIds.length === 0) {
@@ -189,8 +187,11 @@ export async function runPlanAdjustment(userId: string, mode: "workout" | "nutri
     const preparedDays = (days ?? []).map((day) => {
       const dayExercises = (workoutExercises ?? []).filter((exercise) => exercise.workout_day_id === day.id).sort((a, b) => a.order_number - b.order_number);
       const usedExerciseIds = new Set(dayExercises.map((exercise) => exercise.exercise_id));
-      let daySeconds = estimateStrengthSeconds(dayExercises.map((exercise) => ({ sets: exercise.sets, restSeconds: exercise.rest_seconds })));
-
+      let daySeconds = estimateStrengthSeconds(dayExercises.map((exercise) => ({
+        name: catalogById.get(exercise.exercise_id)?.name,
+        sets: exercise.sets,
+        restSeconds: exercise.rest_seconds,
+      })));
       const rowsToInsert = dayExercises.map((exercise) => {
         if (!stagnantExerciseIds.includes(exercise.exercise_id)) {
           return { exercise_id: exercise.exercise_id, sets: exercise.sets, repetitions: exercise.repetitions, rest_seconds: exercise.rest_seconds, order_number: exercise.order_number, progression_level: exercise.progression_level };
@@ -198,9 +199,9 @@ export async function runPlanAdjustment(userId: string, mode: "workout" | "nutri
         if (exercise.progression_level === 0) {
           const currentName = catalogById.get(exercise.exercise_id)?.name;
           const group = currentName ? eligibleByName.get(currentName)?.primaryMuscle : null;
-          const extraSeconds = 45 + exercise.rest_seconds;
-          if (group && exercise.sets < 6 && (weeklySets.get(group) ?? 0) < directSetBudget(planningProfile, group) && daySeconds + extraSeconds <= planningProfile.sessionMinutes * 60) {
-            weeklySets.set(group, (weeklySets.get(group) ?? 0) + 1);
+          const extraSeconds = estimateStrengthSeconds([{ name: currentName, sets: 2, restSeconds: exercise.rest_seconds }]) -
+            estimateStrengthSeconds([{ name: currentName, sets: 1, restSeconds: exercise.rest_seconds }]);
+          if (group && exercise.sets < 4 && daySeconds + extraSeconds <= planningProfile.sessionMinutes * 60) {
             daySeconds += extraSeconds;
             workoutChangesPlanned = true;
             exerciseActions[exercise.exercise_id] = "add_set";

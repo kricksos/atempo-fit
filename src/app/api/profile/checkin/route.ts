@@ -9,8 +9,11 @@ import { restrictionsFromInjuryLabels } from "@/lib/injuries";
 import { priorityOptions, priorityTagsFromLabels } from "@/lib/priorities";
 import { generateInitialPlan, parsePlanningProfile, PlanningAvailabilityError } from "@/features/planning/engine";
 import { adaptationTokenSchema } from "@/features/planning/adaptation-gate";
+import { canApplyWorkoutAdaptationAutomatically } from "@/features/planning/workout-planner";
+import { workoutDaysWithCatalogIds } from "@/features/planning/workout-publication";
 import { gymEquipmentPreset, isExerciseEquipment } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
+import { fiveDayDistributions, fourDayDistributions, isFiveDayDistribution, isFourDayDistribution, isSixDayDistribution, isWorkoutDistribution, sixDayDistributions, workoutDistributions } from "@/lib/workout-distribution";
 import { getPlanningExerciseCatalog } from "@/lib/exercise-catalog";
 import { continuityOptions, experienceOptions, techniqueOptions } from "@/lib/training-experience";
 import { requirePremiumApi } from "@/lib/premium-access-server";
@@ -21,6 +24,10 @@ const checkinSchema = z.object({
   trainingContinuity: z.enum(continuityOptions).nullable().optional(),
   trainingTechnique: z.enum(techniqueOptions).nullable().optional(),
   daysPerWeek: z.number().int().min(2).max(6),
+  workoutDistribution: z.enum(workoutDistributions).optional(),
+  workoutDistributionFour: z.enum(fourDayDistributions).optional(),
+  workoutDistributionFive: z.enum(fiveDayDistributions).optional(),
+  workoutDistributionSix: z.enum(sixDayDistributions).optional(),
   sessionDuration: z.number().int().min(30).max(180),
   trainingPlace: z.preprocess((value) => normalizeTrainingPlace(value) ?? value, z.enum(["Casa", "Gimnasio", "Mixto"])),
   trainingEquipment: z.array(z.string().refine(isExerciseEquipment, "Material desconocido")).nullable().optional(),
@@ -68,6 +75,30 @@ export async function POST(request: Request) {
     const currentFoodRestrictions = Array.isArray(profile.food_restrictions) ? (profile.food_restrictions as string[]) : [];
     const updateWorkout = parsed.data.mode !== "nutrition";
     const updateNutrition = parsed.data.mode !== "workout";
+    if (profile.workout_distribution !== undefined && !isWorkoutDistribution(profile.workout_distribution)) {
+      return NextResponse.json({ error: "La distribución de entrenamiento guardada no es válida." }, { status: 400 });
+    }
+    if (profile.workout_distribution_four !== undefined && !isFourDayDistribution(profile.workout_distribution_four)) {
+      return NextResponse.json({ error: "La distribución de cuatro días guardada no es válida." }, { status: 400 });
+    }
+    if (profile.workout_distribution_five !== undefined && !isFiveDayDistribution(profile.workout_distribution_five)) {
+      return NextResponse.json({ error: "La distribución de cinco días guardada no es válida." }, { status: 400 });
+    }
+    if (profile.workout_distribution_six !== undefined && !isSixDayDistribution(profile.workout_distribution_six)) {
+      return NextResponse.json({ error: "La distribución de seis días guardada no es válida." }, { status: 400 });
+    }
+    const currentDistribution = profile.workout_distribution ?? "full_body";
+    const nextDistribution = updateWorkout ? parsed.data.workoutDistribution ?? currentDistribution : currentDistribution;
+    const distributionChanged = updateWorkout && nextDistribution !== currentDistribution;
+    const currentDistributionFour = profile.workout_distribution_four ?? "automatic";
+    const nextDistributionFour = updateWorkout ? parsed.data.workoutDistributionFour ?? currentDistributionFour : currentDistributionFour;
+    const distributionFourChanged = updateWorkout && nextDistributionFour !== currentDistributionFour;
+    const currentDistributionFive = profile.workout_distribution_five ?? "automatic";
+    const nextDistributionFive = updateWorkout ? parsed.data.workoutDistributionFive ?? currentDistributionFive : currentDistributionFive;
+    const distributionFiveChanged = updateWorkout && nextDistributionFive !== currentDistributionFive;
+    const currentDistributionSix = profile.workout_distribution_six ?? "automatic";
+    const nextDistributionSix = updateWorkout ? parsed.data.workoutDistributionSix ?? currentDistributionSix : currentDistributionSix;
+    const distributionSixChanged = updateWorkout && nextDistributionSix !== currentDistributionSix;
     const nextRestrictions = updateWorkout ? restrictionsFromInjuryLabels(parsed.data.injuries) : currentRestrictions;
     const nextFoodRestrictions = updateNutrition ? foodRestrictionsFromLabels(parsed.data.foodRestrictions) : currentFoodRestrictions;
     const currentPriorities = Array.isArray(profile.priorities) && profile.priorities.every((item) => typeof item === "string") ? profile.priorities : null;
@@ -98,7 +129,7 @@ export async function POST(request: Request) {
     const equipmentChanged = nextEquipment !== null && (currentEquipment === null || !sameSet(currentEquipment, nextEquipment));
     const restrictionsChanged = !sameSet(currentRestrictions, nextRestrictions);
     const foodRestrictionsChanged = !sameSet(currentFoodRestrictions, nextFoodRestrictions);
-    const structuralChange = goalChanged || experienceChanged || continuityChanged || techniqueChanged || daysChanged || durationChanged || placeChanged || equipmentChanged || restrictionsChanged || foodRestrictionsChanged || prioritiesChanged ||
+    const structuralChange = goalChanged || experienceChanged || continuityChanged || techniqueChanged || daysChanged || distributionChanged || distributionFourChanged || distributionFiveChanged || distributionSixChanged || durationChanged || placeChanged || equipmentChanged || restrictionsChanged || foodRestrictionsChanged || prioritiesChanged ||
       (updateNutrition && profile.nutrition_plan_review_needed) || (updateWorkout && profile.workout_plan_review_needed);
     const changed = [
       goalChanged ? "objetivo" : null,
@@ -106,6 +137,7 @@ export async function POST(request: Request) {
       continuityChanged ? "continuidad del entrenamiento" : null,
       techniqueChanged ? "autoevaluación técnica" : null,
       daysChanged ? "días de entrenamiento" : null,
+      distributionChanged || distributionFourChanged || distributionFiveChanged || distributionSixChanged ? "distribución de entrenamiento" : null,
       durationChanged ? "duración de la sesión" : null,
       placeChanged ? "lugar de entreno" : null,
       equipmentChanged ? "material disponible" : null,
@@ -129,6 +161,10 @@ export async function POST(request: Request) {
       training_continuity: nextContinuity,
       training_technique: nextTechnique,
       days_per_week: updateWorkout ? parsed.data.daysPerWeek : profile.days_per_week,
+      workout_distribution: nextDistribution,
+      workout_distribution_four: nextDistributionFour,
+      workout_distribution_five: nextDistributionFive,
+      workout_distribution_six: nextDistributionSix,
       session_duration_minutes: updateWorkout ? parsed.data.sessionDuration : profile.session_duration_minutes,
       training_place: parsed.data.trainingPlace,
       training_equipment: nextEquipment,
@@ -136,29 +172,42 @@ export async function POST(request: Request) {
       food_restrictions: nextFoodRestrictions,
       priorities: nextPriorities,
     };
-    async function saveProfile(pendingSelected = false) {
-      writesStarted = true;
-      const { error: profileError } = await supabase.from("profiles").update({
+    function profileUpdate(pendingSelected = false, publishing = false) {
+      return {
         primary_goal: updatedProfile.primary_goal,
         experience: updatedProfile.experience,
         training_continuity: updatedProfile.training_continuity,
         training_technique: updatedProfile.training_technique,
         days_per_week: updatedProfile.days_per_week,
+        workout_distribution: updatedProfile.workout_distribution,
+        workout_distribution_four: updatedProfile.workout_distribution_four,
+        workout_distribution_five: updatedProfile.workout_distribution_five,
+        workout_distribution_six: updatedProfile.workout_distribution_six,
         session_duration_minutes: updatedProfile.session_duration_minutes,
         training_place: updatedProfile.training_place,
         training_equipment: updatedProfile.training_equipment,
         restrictions: updatedProfile.restrictions,
         food_restrictions: updatedProfile.food_restrictions,
         priorities: updatedProfile.priorities,
-        workout_plan_review_needed: updatedProfile.workout_plan_review_needed || (!updateWorkout && goalChanged) || (pendingSelected && updateWorkout),
-        nutrition_plan_review_needed: updatedProfile.nutrition_plan_review_needed || (!updateNutrition && goalChanged) || (pendingSelected && updateNutrition),
-      }).eq("user_id", userId);
-      if (profileError) throw profileError;
+        workout_plan_review_needed: publishing && updateWorkout ? false : updatedProfile.workout_plan_review_needed || (!updateWorkout && goalChanged) || (pendingSelected && updateWorkout),
+        nutrition_plan_review_needed: publishing && updateNutrition ? false : updatedProfile.nutrition_plan_review_needed || (!updateNutrition && goalChanged) || (pendingSelected && updateNutrition),
+      };
+    }
+    async function saveProfile(pendingSelected = false) {
+      writesStarted = true;
+      const { data, error } = await supabase.rpc("publish_checkin", {
+        p_user_id: userId, p_expected_profile: profile, p_profile_update: profileUpdate(pendingSelected),
+        p_snapshot: {}, p_reason: "goal_change", p_workout: null, p_nutrition: null,
+      });
+      if (error) throw error;
+      if (data === "changed") return false;
+      if (data !== "profile_updated") throw new Error(`Unexpected check-in profile result: ${data}`);
+      return true;
     }
 
     if (parsed.data.selfReport === "bien") {
       if (parsed.data.proposalToken) return NextResponse.json({ error: "Tu plan o tus datos han cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
-      await saveProfile(Boolean(structuralChange));
+      if (!await saveProfile(Boolean(structuralChange))) return NextResponse.json({ error: "Tu perfil ha cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
       return NextResponse.json({ action: structuralChange ? "profile_updated_plan_kept" : "no_change", changed });
     }
 
@@ -172,7 +221,7 @@ export async function POST(request: Request) {
       }
       if (!parsed.data.confirm) return NextResponse.json({ action: "recommendation", recommendation: "profile_only", changed, structuralChange });
       if (parsed.data.proposalToken) return NextResponse.json({ error: "El plan activo ha cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
-      await saveProfile(true);
+      if (!await saveProfile(true)) return NextResponse.json({ error: "Tu perfil ha cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
       return NextResponse.json({ action: "profile_updated_only", changed });
     }
 
@@ -190,7 +239,7 @@ export async function POST(request: Request) {
       }
       if (!parsed.data.confirm) return NextResponse.json({ action: "recommendation", recommendation: "profile_only", changed, structuralChange });
       if (parsed.data.proposalToken) return NextResponse.json({ error: "El plan activo ha cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
-      await saveProfile(true);
+      if (!await saveProfile(true)) return NextResponse.json({ error: "Tu perfil ha cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
       return NextResponse.json({ action: "profile_updated_only", changed });
     }
 
@@ -216,8 +265,12 @@ export async function POST(request: Request) {
       current_weight_kg: latestMeasurement?.weight_kg ?? updatedProfile.current_weight_kg,
       meal_count: currentNutritionVersion?.meal_count ?? updatedProfile.meal_count ?? 4,
     };
-    const generatedPlan = generateInitialPlan(parsePlanningProfile(profileForEngine), updateWorkout ? await getPlanningExerciseCatalog() : [], { allowAdaptation: updateWorkout });
-    if (updateWorkout) {
+    const planningProfile = parsePlanningProfile(profileForEngine);
+    const workoutCatalog = updateWorkout ? await getPlanningExerciseCatalog() : [];
+    const generatedPlan = generateInitialPlan(planningProfile, workoutCatalog, { allowAdaptation: updateWorkout, requireCatalog: updateWorkout });
+    const automaticAdaptation = updateWorkout && !parsed.data.proposalToken &&
+      canApplyWorkoutAdaptationAutomatically(planningProfile, workoutCatalog, generatedPlan, currentRestrictions.length > 0);
+    if (updateWorkout && !automaticAdaptation) {
       const proposalToken = createHash("sha256").update(JSON.stringify({
         scope: "checkin", userId, mode: parsed.data.mode, profile, profileForEngine, progressSnapshot,
         workoutVersion: currentWorkoutVersion?.id, nutritionVersion: currentNutritionVersion?.id, generatedPlan,
@@ -232,80 +285,39 @@ export async function POST(request: Request) {
         return NextResponse.json({ ...proposal, error: "La propuesta ha cambiado. Comprueba la nueva rutina antes de activarla." }, { status: 409 });
       }
     }
-    await saveProfile();
-
-    const { data: run, error: runError } = await supabase
-      .from("plan_generation_runs")
-      .insert({ user_id: userId, run_type: "manual_regeneration", status: "pending", input_snapshot: { ...profileForEngine, progress_snapshot: progressSnapshot }, engine_version: "checkin-v1" })
-      .select("id")
-      .single();
-    if (runError || !run) throw runError ?? new Error("Unable to start plan regeneration.");
-
-    if (updateWorkout && workoutPlan && currentWorkoutVersion) {
-      const { error: deactivateWorkoutError } = await supabase.from("workout_plan_versions").update({ active: false }).eq("id", currentWorkoutVersion.id);
-      if (deactivateWorkoutError) throw deactivateWorkoutError;
-      const { data: workoutVersion, error: workoutVersionError } = await supabase.from("workout_plan_versions").insert({ workout_plan_id: workoutPlan.id, generation_run_id: run.id, version_number: currentWorkoutVersion.version_number + 1, profile_snapshot: { ...profileForEngine, progress_snapshot: progressSnapshot, workout_adaptations: generatedPlan.workoutAdaptations }, reason }).select("id").single();
-      if (workoutVersionError || !workoutVersion) throw workoutVersionError ?? new Error("Unable to create workout version.");
-
-      const exerciseNames = [...new Set(generatedPlan.days.flatMap((day) => day.exercises.map((exercise) => exercise.name)))];
-      const { data: exercises, error: exercisesError } = await supabase.from("exercises").select("id, name").in("name", exerciseNames);
-      if (exercisesError || !exercises) throw exercisesError ?? new Error("Exercise catalog is empty.");
-      const exerciseByName = new Map(exercises.map((exercise) => [exercise.name, exercise.id]));
-      for (const [dayIndex, day] of generatedPlan.days.entries()) {
-        const { data: workoutDay, error: dayError } = await supabase.from("workout_days").insert({ workout_plan_version_id: workoutVersion.id, name: day.name, order_number: dayIndex + 1 }).select("id").single();
-        if (dayError || !workoutDay) throw dayError ?? new Error("Unable to create workout day.");
-        const exercisesToInsert = day.exercises.map((exercise, exerciseIndex) => ({ workout_day_id: workoutDay.id, exercise_id: exerciseByName.get(exercise.name)!, sets: exercise.sets, repetitions: exercise.repetitions, rest_seconds: exercise.restSeconds, order_number: exerciseIndex + 1 }));
-        if (exercisesToInsert.some((exercise) => !exercise.exercise_id)) throw new Error("Generated exercise is missing from catalog.");
-        const { error: workoutExerciseError } = await supabase.from("workout_exercises").insert(exercisesToInsert);
-        if (workoutExerciseError) throw workoutExerciseError;
-      }
-    }
-
-    if (updateNutrition && nutritionPlan && currentNutritionVersion) {
-      const { error: deactivateNutritionError } = await supabase.from("nutrition_plan_versions").update({ active: false }).eq("id", currentNutritionVersion.id);
-      if (deactivateNutritionError) throw deactivateNutritionError;
-      const { data: nutritionVersion, error: nutritionVersionError } = await supabase.from("nutrition_plan_versions").insert({ nutrition_plan_id: nutritionPlan.id, generation_run_id: run.id, version_number: currentNutritionVersion.version_number + 1, profile_snapshot: { ...profileForEngine, progress_snapshot: progressSnapshot }, calories: generatedPlan.calories, protein_grams: generatedPlan.proteinGrams, carbs_grams: generatedPlan.carbsGrams, fats_grams: generatedPlan.fatsGrams, meal_count: generatedPlan.mealCount, precision_mode: "precise", reason }).select("id").single();
-      if (nutritionVersionError || !nutritionVersion) throw nutritionVersionError ?? new Error("Unable to create nutrition version.");
-
-      const mealFoodNames = [...new Set(generatedPlan.meals.flatMap((meal) => meal.items.map((item) => item.name)))];
-      const { data: mealFoods, error: mealFoodsError } = await supabase.from("foods_catalog").select("id, name").in("name", mealFoodNames);
-      if (mealFoodsError || !mealFoods) throw mealFoodsError ?? new Error("Food catalog is empty.");
-      const foodByName = new Map(mealFoods.map((food) => [food.name, food.id]));
-
-      for (const [mealIndex, meal] of generatedPlan.meals.entries()) {
-      const { data: nutritionMeal, error: mealError } = await supabase.from("nutrition_meals").insert({
-        nutrition_plan_version_id: nutritionVersion.id,
-        name: meal.name,
-        meal_order: mealIndex + 1,
-        suggested_time: meal.suggestedTime,
-        target_calories: meal.targetCalories,
-      }).select("id").single();
-      if (mealError || !nutritionMeal) throw mealError ?? new Error("Unable to create nutrition meal.");
-
-      const mealItems = meal.items.map((item) => ({
-        meal_id: nutritionMeal.id,
-        food_id: foodByName.get(item.name)!,
-        quantity_grams: item.quantityGrams,
-        role: item.role,
-        alternative_group: item.alternativeGroup ?? null,
-        substitution_group: item.alternativeGroup ?? null,
-        weight_basis: item.weightBasis,
-      }));
-      if (mealItems.some((item) => !item.food_id)) throw new Error("Generated food is missing from catalog.");
-        const { error: mealItemsError } = await supabase.from("nutrition_meal_items").insert(mealItems);
-        if (mealItemsError) throw mealItemsError;
-      }
-    }
-
-    const { error: completeRunError } = await supabase.from("plan_generation_runs").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", run.id);
-    if (completeRunError) throw completeRunError;
-    const { error: reviewFlagsError } = await supabase.from("profiles").update({ nutrition_plan_review_needed: updateNutrition ? false : profile.nutrition_plan_review_needed || goalChanged, workout_plan_review_needed: updateWorkout ? false : profile.workout_plan_review_needed || goalChanged }).eq("user_id", userId);
-    if (reviewFlagsError) throw reviewFlagsError;
+    const workoutDays = updateWorkout ? workoutDaysWithCatalogIds(generatedPlan.days, workoutCatalog) : [];
+    writesStarted = true;
+    const { data: publication, error: publicationError } = await supabase.rpc("publish_checkin", {
+      p_user_id: userId,
+      p_expected_profile: profile,
+      p_profile_update: profileUpdate(false, true),
+      p_snapshot: { ...profileForEngine, progress_snapshot: progressSnapshot },
+      p_reason: reason,
+      p_workout: updateWorkout && workoutPlan && currentWorkoutVersion ? {
+        plan_id: workoutPlan.id,
+        version_id: currentWorkoutVersion.id,
+        days: workoutDays,
+        adaptations: generatedPlan.workoutAdaptations,
+      } : null,
+      p_nutrition: updateNutrition && nutritionPlan && currentNutritionVersion ? {
+        plan_id: nutritionPlan.id,
+        version_id: currentNutritionVersion.id,
+        calories: generatedPlan.calories,
+        proteinGrams: generatedPlan.proteinGrams,
+        carbsGrams: generatedPlan.carbsGrams,
+        fatsGrams: generatedPlan.fatsGrams,
+        mealCount: generatedPlan.mealCount,
+        meals: generatedPlan.meals,
+      } : null,
+    });
+    if (publicationError) throw publicationError;
+    if (publication === "changed") return NextResponse.json({ error: "Tu perfil, tus medidas o tu plan han cambiado. Revisa las respuestas de nuevo." }, { status: 409 });
+    if (publication !== "published") throw new Error(`Unexpected check-in publication result: ${publication}`);
 
     return NextResponse.json({ action: updateWorkout && updateNutrition ? "regenerated_both" : updateWorkout ? "regenerated_workout" : "regenerated_nutrition", changed, reason, structure: generatedPlan.structure, calories: updateNutrition ? generatedPlan.calories : null, adaptations: updateWorkout ? generatedPlan.workoutAdaptations : [] });
   } catch (error) {
     console.error("Unable to process check-in", error instanceof Error ? error.message : "Unknown error");
-    if (writesStarted) return NextResponse.json({ error: "No hemos podido completar la actualización. Puede que algunos cambios se hayan guardado: comprueba tu perfil y tu plan antes de intentarlo de nuevo." }, { status: 500 });
+    if (writesStarted) return NextResponse.json({ error: "No hemos podido confirmar la actualización. Comprueba tu perfil y tu plan antes de intentarlo de nuevo." }, { status: 500 });
     if (error instanceof PlanningAvailabilityError) return NextResponse.json({ error: error.message }, { status: 400 });
     return NextResponse.json({ error: "No hemos podido preparar tu revisión. Inténtalo de nuevo." }, { status: 500 });
   }

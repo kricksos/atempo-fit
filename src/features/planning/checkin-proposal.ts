@@ -28,4 +28,6 @@ export const checkinResultSchema = z.object({
   action: z.enum(["regenerated_workout", "regenerated_nutrition", "regenerated_both", "adjusted", "no_change", "profile_updated_only", "profile_updated_plan_kept"]),
   changed: z.array(z.string()),
   result: z.object({ adjusted: z.boolean() }).optional(),
+  adaptations: z.unknown().optional(),
 });
+export type CheckinResult = z.infer<typeof checkinResultSchema>;

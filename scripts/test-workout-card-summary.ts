@@ -28,6 +28,8 @@ assert.deepEqual(result, [
   { id: "unknown", name: "Otro", muscles: [], exerciseCount: 1, incomplete: true, estimatedMinutes: 9 },
   { id: "invalid", name: "Datos incompletos", muscles: ["Pectoral"], exerciseCount: 1, incomplete: false, estimatedMinutes: null },
 ]);
+const unilateralLookup = workoutMuscleLookup([{ id: "row", name: "Remo a una mano", primaryMuscle: "lats", muscleGroups: ["lats"] }], []);
+assert.equal(summarizeWorkoutDays([{ id: "one", name: "Uno", orderNumber: 1, exercises: [item("row", 1)] }], unilateralLookup)[0].estimatedMinutes, 10);
 
 const planDay = { id: "plan-day", name: "Día activo", order_number: 1, workout_exercises: [{ exercise_id: "press", order_number: 1, sets: 2, rest_seconds: 60 }] };
 const oldDay = { ...planDay, id: "old-day", name: "Versión anterior" };

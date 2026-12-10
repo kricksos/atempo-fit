@@ -7,11 +7,13 @@ import { useEffect, useState } from "react";
 
 import { foodRestrictionOptions } from "@/lib/food-restrictions";
 import { EquipmentSelector } from "@/components/equipment-selector";
+import { WorkoutDistributionSelector } from "@/components/workout-distribution-selector";
 import { QuestionnaireOption, QuestionnaireShell, QuestionnaireStep, questionnaireFocus } from "@/components/questionnaire-workspace";
 import { homeEquipmentOptions } from "@/lib/exercise-equipment";
 import { injuryOptions } from "@/lib/injuries";
-import { priorityOptions, togglePrioritySelection } from "@/lib/priorities";
+import { priorityOptions, priorityQuestionDescription, togglePrioritySelection } from "@/lib/priorities";
 import { trainingPlaces } from "@/lib/training-place";
+import { isFiveDayDistribution, isFourDayDistribution, isSixDayDistribution, isWorkoutDistribution } from "@/lib/workout-distribution";
 import { continuityOptions, experienceOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
 
 const questions = [
@@ -25,23 +27,27 @@ const questions = [
   { key: "training_continuity", title: "¿Cómo ha sido tu entrenamiento de fuerza recientemente?", description: "La continuidad importa además de los años acumulados.", type: "single_select", options: [...continuityOptions, undisclosedTrainingAnswer] },
   { key: "training_technique", title: "¿Cómo valoras tu experiencia técnica?", description: "Es una autoevaluación orientativa, no una valoración profesional.", type: "single_select", options: [...techniqueOptions, undisclosedTrainingAnswer] },
   { key: "days_per_week", title: "¿Cuántos días puedes entrenar?", description: "Elegiremos una frecuencia sostenible para tu semana.", type: "single_select", options: ["2 días", "3 días", "4 días", "5 días", "6 días"] },
-  { key: "session_duration", title: "¿Cuánto tiempo tienes para fuerza por sesión?", description: "El tiempo es orientativo e incluye calentamiento y descansos. El cardio se añade aparte.", type: "single_select", options: ["30 minutos", "45 minutos", "60 minutos", "90 minutos"] },
+  { key: "session_duration", title: "¿Cuánto tiempo tienes para fuerza por sesión?", description: "Es orientativo y puede superarse hasta un 10 %. Incluye calentamiento y descansos; el cardio se añade aparte.", type: "single_select", options: ["30 minutos", "45 minutos", "60 minutos", "90 minutos"] },
   { key: "training_place", title: "¿Dónde entrenas habitualmente?", description: "Si entrenas en casa, después podrás indicar tu material.", type: "single_select", options: trainingPlaces.map((place) => place.value) },
   { key: "training_equipment", title: "¿Qué material tienes en casa?", description: "Marca el material básico del que dispones o elige «Sin material».", type: "multi_select", options: ["Sin material", ...homeEquipmentOptions.map((option) => option.label)] },
   { key: "workout_planning_mode", title: "¿Cómo quieres empezar tu rutina?", description: "Puedes dejar que Atempo Fit la prepare por ti o crearla a tu manera desde tu dashboard.", type: "single_select", options: ["Automática", "Manual"] },
+  { key: "workout_distribution", title: "¿Cómo quieres organizar tus 3 días?", description: "Elige cómo repartir tu entrenamiento. Ambas opciones trabajan todo el cuerpo a lo largo de la semana.", type: "single_select", options: ["full_body", "torso_leg_torso"] },
+  { key: "workout_distribution_four", title: "¿Cómo quieres organizar tus 4 días?", description: "Elige cómo repartir tu entrenamiento a lo largo de la semana.", type: "single_select", options: ["full_body", "muscle_groups"] },
+  { key: "workout_distribution_five", title: "¿Cómo quieres organizar tus 5 días?", description: "Las dos opciones incluyen dos sesiones de piernas con distinto énfasis.", type: "single_select", options: ["muscle_groups", "upper_lower_push_pull"] },
+  { key: "workout_distribution_six", title: "¿Cómo quieres organizar tus 6 días?", description: "Elige cómo repartir las sesiones. Las dos opciones incluyen dos días de piernas con distinto énfasis.", type: "single_select", options: ["muscle_groups", "push_pull_legs"] },
+  { key: "injuries", title: "¿Tienes alguna lesión o limitación?", description: "La seguridad está por encima de cualquier objetivo.", type: "multi_select", options: injuryOptions },
   { key: "priorities", title: "¿Qué zonas te gustaría priorizar?", description: "Puedes elegir hasta dos o continuar sin preferencias. También trabajaremos el resto del cuerpo.", type: "multi_select", options: ["Ninguna", ...priorityOptions] },
   { key: "daily_activity", title: "¿Cómo es tu actividad diaria?", description: "Esto ayuda a entender mejor tu ritmo de vida.", type: "single_select", options: ["Trabajo sentado", "Algo activo", "Activo", "Trabajo físico exigente"] },
   { key: "sleep", title: "¿Cuántas horas duermes normalmente?", description: "El descanso también forma parte del progreso.", type: "single_select", options: ["Menos de 5", "5 - 6", "6 - 7", "7 - 8", "Más de 8"] },
   { key: "diet", title: "¿Cómo definirías tu alimentación?", description: "No hay una respuesta correcta: buscamos que el plan sea realista.", type: "single_select", options: ["Omnívoro", "Vegetariano", "Vegano", "Otra"] },
   { key: "food_restrictions", title: "¿Tienes alergias o intolerancias alimentarias?", description: "Podemos adaptar la dieta para evitar alimentos que te hagan sentir peor.", type: "multi_select", options: foodRestrictionOptions },
   { key: "meal_count", title: "¿Cuántas comidas puedes hacer al día?", description: "Distribuiremos tu dieta según el número de comidas que encaja de verdad con tu rutina.", type: "single_select", options: ["3 comidas", "4 comidas", "5 comidas", "6 comidas"] },
-  { key: "injuries", title: "¿Tienes alguna lesión o limitación?", description: "La seguridad está por encima de cualquier objetivo.", type: "multi_select", options: injuryOptions },
   { key: "motivation", title: "¿Por qué quieres conseguir este objetivo?", description: "Esta respuesta nos ayudará a acompañarte de una forma más personal.", type: "text", placeholder: "Quiero sentirme..." },
 ] as const;
 
 const optionalQuestionKeys = new Set(["target_weight", "priorities"]);
 const startingQuestions = new Set(["goal", "sex", "age", "height", "weight", "target_weight"]);
-const trainingQuestions = new Set(["experience", "training_continuity", "training_technique", "days_per_week", "session_duration", "training_place", "training_equipment", "workout_planning_mode", "priorities"]);
+const trainingQuestions = new Set(["experience", "training_continuity", "training_technique", "days_per_week", "session_duration", "training_place", "training_equipment", "workout_planning_mode", "workout_distribution", "workout_distribution_four", "workout_distribution_five", "workout_distribution_six", "injuries", "priorities"]);
 
 const optionDescriptions: Record<string, Record<string, string>> = {
   goal: {
@@ -75,9 +81,14 @@ export default function OnboardingPage() {
   const [profileConverted, setProfileConverted] = useState(false);
   const [sessionCompleted, setSessionCompleted] = useState(false);
 
-  const visibleQuestions = questions.filter((item) => item.key !== "training_equipment" || answers.training_place !== "Gimnasio");
+  const visibleQuestions = questions
+    .filter((item) => item.key !== "training_equipment" || answers.training_place !== "Gimnasio")
+    .filter((item) => item.key !== "workout_distribution" || (answers.days_per_week === "3 días" && answers.workout_planning_mode === "Automática"))
+    .filter((item) => item.key !== "workout_distribution_four" || (answers.days_per_week === "4 días" && answers.workout_planning_mode === "Automática"))
+    .filter((item) => item.key !== "workout_distribution_five" || (answers.days_per_week === "5 días" && answers.workout_planning_mode === "Automática"))
+    .filter((item) => item.key !== "workout_distribution_six" || (answers.days_per_week === "6 días" && answers.workout_planning_mode === "Automática"));
   const question = visibleQuestions[currentIndex];
-  const currentAnswer = answers[question.key];
+  const currentAnswer = answers[question.key] ?? (question.key === "workout_distribution" ? "full_body" : question.key === "workout_distribution_four" || question.key === "workout_distribution_five" ? "muscle_groups" : question.key === "workout_distribution_six" ? "push_pull_legs" : undefined);
   const progress = Math.round(((currentIndex + 1) / visibleQuestions.length) * 100);
   const hasCurrentAnswer = Array.isArray(currentAnswer) ? currentAnswer.length > 0 : currentAnswer !== undefined && currentAnswer !== "";
   const category = startingQuestions.has(question.key) ? "Tu punto de partida" : trainingQuestions.has(question.key) ? "Tu entrenamiento" : "Tu día a día";
@@ -250,7 +261,7 @@ export default function OnboardingPage() {
       <QuestionnaireStep
         category={category}
         title={question.title}
-        description={question.description}
+        description={question.key === "priorities" ? priorityQuestionDescription(question.description, answers.injuries) : question.description}
         progress={progress}
         onBack={() => setCurrentIndex((index) => Math.max(index - 1, 0))}
         onNext={goNext}
@@ -259,7 +270,7 @@ export default function OnboardingPage() {
         saving={isSaving}
         status={error && <div role="alert" className="mt-6 text-sm font-medium text-[#a64e3c]"><p>{error}</p>{profileConverted && <Link href="/checkin?mode=workout" className="mt-4 inline-block font-semibold underline">Revisar el material de entrenamiento</Link>}</div>}
       >
-        {question.type === "text" ? <textarea aria-label={question.title} value={typeof currentAnswer === "string" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value)} placeholder={question.placeholder} className={`mt-6 min-h-36 w-full resize-none rounded-2xl border border-[#dce6e8] bg-white p-4 text-sm outline-none focus:border-[#08786f] ${questionnaireFocus}`} /> : question.type === "number" ? <div className="mt-6 max-w-xs"><label htmlFor="questionnaire-number" className="text-sm font-semibold">{question.title} {optionalQuestionKeys.has(question.key) && <span className="font-normal text-[#71858c]">(opcional)</span>}</label><div className="mt-2 flex items-center rounded-xl border border-[#dce6e8] bg-white pr-4 focus-within:border-[#08786f]"><input id="questionnaire-number" autoFocus type="number" value={typeof currentAnswer === "number" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value ? Number(event.target.value) : "")} className={`min-h-12 w-full rounded-xl bg-transparent px-4 text-sm outline-none ${questionnaireFocus}`} placeholder="0" /><span className="text-sm text-[#71858c]">{question.unit}</span></div>{optionalQuestionKeys.has(question.key) && <p className="mt-2 text-xs leading-5 text-[#71858c]">Puedes continuar sin responder.</p>}</div> : question.key === "training_equipment" ? <EquipmentSelector selected={Array.isArray(currentAnswer) ? currentAnswer : []} onSelect={selectAnswer} variant="questionnaire" /> : <div className="mt-6 grid gap-2 sm:grid-cols-2">{question.options?.map((option) => <QuestionnaireOption key={option} label={option} selected={Array.isArray(currentAnswer) ? currentAnswer.includes(option) : currentAnswer === option} onSelect={() => selectAnswer(option)} description={optionDescriptions[question.key]?.[option]} />)}</div>}
+        {question.type === "text" ? <textarea aria-label={question.title} value={typeof currentAnswer === "string" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value)} placeholder={question.placeholder} className={`mt-6 min-h-36 w-full resize-none rounded-2xl border border-[#dce6e8] bg-white p-4 text-sm outline-none focus:border-[#08786f] ${questionnaireFocus}`} /> : question.type === "number" ? <div className="mt-6 max-w-xs"><label htmlFor="questionnaire-number" className="text-sm font-semibold">{question.title} {optionalQuestionKeys.has(question.key) && <span className="font-normal text-[#71858c]">(opcional)</span>}</label><div className="mt-2 flex items-center rounded-xl border border-[#dce6e8] bg-white pr-4 focus-within:border-[#08786f]"><input id="questionnaire-number" autoFocus type="number" value={typeof currentAnswer === "number" ? currentAnswer : ""} onChange={(event) => selectAnswer(event.target.value ? Number(event.target.value) : "")} className={`min-h-12 w-full rounded-xl bg-transparent px-4 text-sm outline-none ${questionnaireFocus}`} placeholder="0" /><span className="text-sm text-[#71858c]">{question.unit}</span></div>{optionalQuestionKeys.has(question.key) && <p className="mt-2 text-xs leading-5 text-[#71858c]">Puedes continuar sin responder.</p>}</div> : question.key === "training_equipment" ? <EquipmentSelector selected={Array.isArray(currentAnswer) ? currentAnswer : []} onSelect={selectAnswer} variant="questionnaire" /> : question.key === "workout_distribution" && isWorkoutDistribution(currentAnswer) ? <WorkoutDistributionSelector days={3} value={currentAnswer} onChange={selectAnswer} /> : question.key === "workout_distribution_four" && isFourDayDistribution(currentAnswer) ? <WorkoutDistributionSelector days={4} value={currentAnswer} onChange={selectAnswer} /> : question.key === "workout_distribution_five" && isFiveDayDistribution(currentAnswer) ? <WorkoutDistributionSelector days={5} value={currentAnswer} onChange={selectAnswer} /> : question.key === "workout_distribution_six" && isSixDayDistribution(currentAnswer) ? <WorkoutDistributionSelector days={6} value={currentAnswer} onChange={selectAnswer} /> : <div className="mt-6 grid gap-2 sm:grid-cols-2">{question.options?.map((option) => <QuestionnaireOption key={option} label={option} selected={Array.isArray(currentAnswer) ? currentAnswer.includes(option) : currentAnswer === option} onSelect={() => selectAnswer(option)} description={optionDescriptions[question.key]?.[option]} />)}</div>}
       </QuestionnaireStep>
     </QuestionnaireShell>
   );

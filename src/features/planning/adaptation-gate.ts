@@ -17,7 +17,8 @@ export async function readOptionalJson(request: Request): Promise<unknown> {
   }
 }
 
-export function adaptationGate(plan: GeneratedPlan, token: string | undefined, context: unknown) {
+export function adaptationGate(plan: GeneratedPlan, token: string | undefined, context: unknown, automaticAdaptation = false) {
+  if (automaticAdaptation && !token) return null;
   if (!plan.workoutAdaptations.length) {
     return token ? NextResponse.json({ error: "La propuesta de entrenamiento ha cambiado. Revisa tus datos y vuelve a intentarlo." }, { status: 409 }) : null;
   }

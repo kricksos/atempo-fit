@@ -4,9 +4,9 @@ import { mainMovement } from "./movement-patterns";
 
 const shoulderPrimary = new Set([
   "Elevación en plano escapular con mancuernas", "Elevaciones laterales",
-  "Elevaciones laterales con banda elástica", "Elevaciones laterales con mancuernas",
+  "Elevaciones laterales con banda elástica", "Elevaciones laterales con mancuernas", "Elevación lateral a un brazo con recipiente de agua",
   "Flexiones en pica", "Press Arnold con mancuernas", "Press de hombros a un brazo con mancuerna",
-  "Press de hombros con banda elástica", "Press de hombros con mancuernas",
+  "Press de hombros con banda elástica", "Press de hombros con mancuernas", "Press de hombros a un brazo con botella de agua",
   "Press de hombros en máquina Smith", "Press de hombros en polea", "Press militar con barra",
   "Press militar con mancuernas", "Press militar de pie",
 ]);
@@ -75,6 +75,7 @@ const aliases: Record<string, string> = {
   "Curl de biceps": "Curl de bíceps con mancuernas",
   "Curl martillo": "Curl martillo con mancuernas",
   "Face pull": "Face pull en polea",
+  "Encogimientos abdominales": "Crunch abdominal",
   Plancha: "Plancha abdominal",
 };
 

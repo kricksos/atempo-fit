@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requirePremiumApi } from "@/lib/premium-access-server";
+import { sameFoodRestrictions } from "@/lib/food-restrictions";
 import { generateInitialPlan, parsePlanningProfile } from "@/features/planning/engine";
 
 const requestSchema = z.object({
@@ -42,19 +43,22 @@ export async function POST(request: Request) {
 
     const mealCount = parsed.data.mealCount ?? profile.meal_count ?? 4;
     const preserveFoods = parsed.data.preserveFoods === true;
-    const plan = generateInitialPlan(parsePlanningProfile({ ...profile, meal_count: mealCount }));
-    const { data: run, error: runError } = await supabase.from("plan_generation_runs").insert({ user_id: authData.user.id, run_type: "manual_regeneration", status: "pending", input_snapshot: { ...profile, meal_count: mealCount }, engine_version: "rules-v1" }).select("id").single();
-    if (runError || !run) throw runError ?? new Error("Unable to start nutrition generation.");
-
-    const { data: nutritionPlan } = await supabase.from("nutrition_plans").select("id").eq("user_id", authData.user.id).eq("active", true).maybeSingle();
-    const planId = nutritionPlan?.id ?? (await supabase.from("nutrition_plans").insert({ user_id: authData.user.id, name: "Orientación nutricional inicial" }).select("id").single()).data?.id;
-    if (!planId) throw new Error("Unable to find or create nutrition plan.");
-
-    const [{ data: oldVersion }, { data: latestVersion }] = await Promise.all([
-      supabase.from("nutrition_plan_versions").select("id, profile_snapshot, meal_count, calories, protein_grams, carbs_grams, fats_grams").eq("nutrition_plan_id", planId).eq("active", true).maybeSingle(),
-      supabase.from("nutrition_plan_versions").select("version_number").eq("nutrition_plan_id", planId).order("version_number", { ascending: false }).limit(1).maybeSingle(),
-    ]);
+    const { data: nutritionPlan, error: planReadError } = await supabase.from("nutrition_plans").select("id").eq("user_id", authData.user.id).eq("active", true).maybeSingle();
+    if (planReadError) throw planReadError;
+    const [oldVersionResult, latestVersionResult] = nutritionPlan ? await Promise.all([
+      supabase.from("nutrition_plan_versions").select("id, profile_snapshot, meal_count, calories, protein_grams, carbs_grams, fats_grams").eq("nutrition_plan_id", nutritionPlan.id).eq("active", true).maybeSingle(),
+      supabase.from("nutrition_plan_versions").select("version_number").eq("nutrition_plan_id", nutritionPlan.id).order("version_number", { ascending: false }).limit(1).maybeSingle(),
+    ]) : [{ data: null, error: null }, { data: null, error: null }];
+    if (oldVersionResult.error) throw oldVersionResult.error;
+    if (latestVersionResult.error) throw latestVersionResult.error;
+    const oldVersion = oldVersionResult.data;
+    const latestVersion = latestVersionResult.data;
     const currentSnapshot = oldVersion?.profile_snapshot as Record<string, unknown> | null;
+    if (preserveFoods && oldVersion && (profile.nutrition_plan_review_needed ||
+        !sameFoodRestrictions(currentSnapshot?.food_restrictions, profile.food_restrictions) ||
+        currentSnapshot?.diet_preference !== profile.diet_preference)) {
+      return NextResponse.json({ code: "nutrition_review_required", error: "Revisa tu dieta para aplicar las restricciones y cambios pendientes antes de conservar los alimentos." }, { status: 409 });
+    }
     const effectiveInputsChanged = !currentSnapshot
       || !sameArray(currentSnapshot.food_restrictions, profile.food_restrictions)
       || !sameArray(currentSnapshot.meals_out_slots, profile.meals_out_slots)
@@ -62,17 +66,26 @@ export async function POST(request: Request) {
       || currentSnapshot.diet_preference !== profile.diet_preference
       || currentSnapshot.primary_goal !== profile.primary_goal
       || Number(currentSnapshot.current_weight_kg) !== Number(profile.current_weight_kg);
-    if (oldVersion && !effectiveInputsChanged) {
+    if (oldVersion && !effectiveInputsChanged && !profile.nutrition_plan_review_needed) {
       return NextResponse.json({ regenerated: false, unchanged: true, type: "nutrition", message: "La dieta ya refleja tus datos actuales." });
     }
-    const { data: currentMeals } = preserveFoods && oldVersion
+    const { data: currentMeals, error: currentMealsError } = preserveFoods && oldVersion
       ? await supabase.from("nutrition_meals").select("id, meal_order, target_calories").eq("nutrition_plan_version_id", oldVersion.id).order("meal_order")
-      : { data: [] };
+      : { data: [], error: null };
+    if (currentMealsError) throw currentMealsError;
     const currentMealIds = (currentMeals ?? []).map((meal) => meal.id);
-    const { data: currentItems } = preserveFoods && currentMealIds.length
+    const { data: currentItems, error: currentItemsError } = preserveFoods && currentMealIds.length
       ? await supabase.from("nutrition_meal_items").select("meal_id, food_id, quantity_grams, role, alternative_group, substitution_group, weight_basis").in("meal_id", currentMealIds)
-      : { data: [] };
+      : { data: [], error: null };
+    if (currentItemsError) throw currentItemsError;
     const currentMealByOrder = new Map((currentMeals ?? []).map((meal) => [meal.meal_order, meal]));
+    const plan = generateInitialPlan(parsePlanningProfile({ ...profile, meal_count: mealCount }));
+    const { data: run, error: runError } = await supabase.from("plan_generation_runs").insert({ user_id: authData.user.id, run_type: "manual_regeneration", status: "pending", input_snapshot: { ...profile, meal_count: mealCount }, engine_version: "rules-v1" }).select("id").single();
+    if (runError || !run) throw runError ?? new Error("Unable to start nutrition generation.");
+    const newPlan = nutritionPlan ? null : await supabase.from("nutrition_plans").insert({ user_id: authData.user.id, name: "Orientación nutricional inicial" }).select("id").single();
+    if (newPlan?.error) throw newPlan.error;
+    const planId = nutritionPlan?.id ?? newPlan?.data?.id;
+    if (!planId) throw new Error("Unable to find or create nutrition plan.");
     const { data: version, error: versionError } = await supabase.from("nutrition_plan_versions").insert({ nutrition_plan_id: planId, generation_run_id: run.id, version_number: (latestVersion?.version_number ?? 0) + 1, profile_snapshot: { ...profile, meal_count: mealCount }, calories: plan.calories, protein_grams: plan.proteinGrams, carbs_grams: plan.carbsGrams, fats_grams: plan.fatsGrams, meal_count: plan.mealCount, precision_mode: "precise", reason: "restriction_change", active: false }).select("id").single();
     if (versionError || !version) throw versionError ?? new Error("Unable to create nutrition version.");
 
@@ -109,8 +122,11 @@ export async function POST(request: Request) {
     }
     const { error: activateError } = await supabase.from("nutrition_plan_versions").update({ active: true }).eq("id", version.id);
     if (activateError) throw activateError;
-    await supabase.from("plan_generation_runs").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", run.id);
-    await supabase.from("profiles").update({ nutrition_plan_review_needed: false, updated_at: new Date().toISOString() }).eq("user_id", authData.user.id);
+    const { error: completionError } = await supabase.from("plan_generation_runs").update({ status: "completed", completed_at: new Date().toISOString() }).eq("id", run.id);
+    if (completionError) throw completionError;
+    const { data: updatedProfile, error: updateError } = await supabase.from("profiles").update({ nutrition_plan_review_needed: false, updated_at: new Date().toISOString() }).eq("user_id", authData.user.id).eq("updated_at", profile.updated_at).select("user_id").maybeSingle();
+    if (updateError) throw updateError;
+    if (!updatedProfile) return NextResponse.json({ error: "Se ha generado la dieta, pero tus datos han cambiado durante el proceso. Revisa tu perfil y tu dieta." }, { status: 409 });
     return NextResponse.json({ regenerated: true, type: "nutrition", mealCount: plan.mealCount });
   } catch (error) {
     console.error("Unable to regenerate nutrition", errorMessage(error));

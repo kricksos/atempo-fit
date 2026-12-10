@@ -5,10 +5,12 @@ Estos movimientos habituales no figuraban en el catálogo de planificación auto
 - Press de banca con mancuernas.
 - Press de banca inclinado con mancuernas.
 - Peso muerto rumano con mancuernas.
-- Remo inclinado con mancuernas sin banco.
+- Remo inclinado bilateral con dos mancuernas sin banco.
 - Sentadilla dividida con mancuernas.
 
 Antes de incorporarlos hay que comprobar que no existan con otro nombre, revisar técnica y material realmente necesario, nivel, músculos, restricciones y disponibilidad de ilustraciones aprobadas. No se deben tratar variantes parecidas como equivalentes sin revisar sus diferencias.
+
+El **remo a una mano con mancuerna y apoyo en el muslo** es una ficha distinta. La [guía de Verywell Fit](https://www.verywellfit.com/one-arm-dumbbell-row-3120040) describe el apoyo de la mano libre en el muslo adelantado; clasifica el ejercicio como intermedio y contempla que principiantes lo hagan con poco peso. La ficha de Atempo lo ofrece como opción inicial con carga ligera, no como una validación para cualquier persona. Tras desplegar el código, la [migración 0065](../supabase/migrations/0065_add_thigh_supported_dumbbell_row.sql) lo incorpora al catálogo manual y al hueco de tracción de dos días. No requiere banco ni pared y no reutiliza la imagen del remo en banco.
 
 ## Referencias para la revisión
 

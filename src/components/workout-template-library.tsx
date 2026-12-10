@@ -116,7 +116,7 @@ export function WorkoutTemplateLibrary({ options, catalog, busy, message, favori
             <p className="font-semibold">Revisa la compatibilidad antes de continuar</p>
             <ul className="mt-2 list-disc space-y-1 pl-5">{selectedOption.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
             <a href="/checkin?mode=workout" className="mt-3 inline-block font-semibold underline">Revisar mi perfil de entrenamiento</a>
-          </div> : <p className="mt-5 flex items-start gap-2 text-sm font-semibold text-[#315d5a]"><CheckCircle2 size={17} className="mt-0.5 shrink-0" /> {selectedOption.warnings?.length ? "Puedes continuar tras revisar los avisos; esto no garantiza que la rutina sea adecuada para ti." : "Coincide con los datos disponibles de tu perfil; esto no garantiza que sea adecuada para ti."}</p>}
+          </div> : <p className="mt-5 flex items-start gap-2 text-sm font-semibold text-[#315d5a]"><CheckCircle2 size={17} className="mt-0.5 shrink-0" /> {selectedOption.warnings?.length ? "Puedes continuar tras revisar los avisos; esto no garantiza que la rutina sea adecuada para ti." : "Se han revisado el material y el nivel, pero esto no garantiza que la rutina sea adecuada para ti."}</p>}
           <div className="mt-5 flex flex-wrap gap-3">
             <button type="button" disabled={busy || selectedOption.issues.length > 0} onClick={() => onUse(selectedOption.template.id, "activate")} className={`min-h-11 rounded-full bg-[#173b44] px-5 py-3 text-sm font-semibold text-white hover:bg-[#24535a] disabled:cursor-not-allowed disabled:opacity-40 ${focus}`}>Activar esta rutina</button>
             <button type="button" disabled={busy || selectedOption.issues.length > 0} onClick={() => onUse(selectedOption.template.id, "edit")} className={`min-h-11 rounded-full border border-[#d6e5e2] bg-white px-5 py-3 text-sm font-semibold text-[#315d5a] hover:bg-[#f1f8f6] disabled:cursor-not-allowed disabled:opacity-40 ${focus}`}>Personalizar una copia</button>
@@ -138,7 +138,7 @@ export function WorkoutTemplateLibrary({ options, catalog, busy, message, favori
             <label className="text-xs font-semibold text-[#526e75]">Procedencia<select className={selectClass} value={origin} onChange={(event) => updateFilter(setOrigin, event.target.value)}><option value="all">Todas</option><option value="study">Adaptaciones de estudios</option><option value="base">Propuestas propias</option></select></label>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2"><p role="status" className="text-sm text-[#647b82]">{filtered.length} {filtered.length === 1 ? "rutina encontrada" : "rutinas encontradas"}</p><button type="button" onClick={resetFilters} className={`text-sm font-semibold text-[#08786f] underline underline-offset-4 ${focus}`}>Limpiar filtros</button></div>
-          <p className="mt-3 text-xs leading-5 text-[#647b82]">El material y las restricciones se comprueban con tu perfil al revisar cada rutina. La duración es una estimación, no un límite garantizado. {!options.some(({ template }) => template.level === "advanced") && "Todavía no hay rutinas clasificadas como avanzadas en la biblioteca."}</p>
+          <p className="mt-3 text-xs leading-5 text-[#647b82]">Se revisan el material y el nivel, pero la rutina no se adapta a lesiones o molestias. La duración es una estimación, no un límite garantizado. {!options.some(({ template }) => template.level === "advanced") && "Todavía no hay rutinas clasificadas como avanzadas en la biblioteca."}</p>
         </section>
         {groups.length ? <div className="mt-6 space-y-5">{groups.map(({ location, levels }) => {
           const Icon = location === "Casa" ? House : Dumbbell;
@@ -166,7 +166,7 @@ export function WorkoutTemplateLibrary({ options, catalog, busy, message, favori
                   <span className="mt-1 block text-xs font-semibold text-[#08786f]">{template.evidence ? "Adaptación de estudio" : "Propuesta propia"}</span>
                   <span className="mt-1 block text-sm leading-6 text-[#647b82]">{template.description}</span>
                   <span className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#edf2f1] pt-3">
-                    <span className={`text-xs font-semibold ${issues.length || warnings?.length ? "text-[#805321]" : "text-[#315d5a]"}`}>{issues.length ? "Revisar compatibilidad" : warnings?.length ? "Disponible · revisa los avisos" : "Compatible con tu perfil"}</span>
+                    <span className={`text-xs font-semibold ${issues.length || warnings?.length ? "text-[#805321]" : "text-[#315d5a]"}`}>{issues.length ? "Revisar compatibilidad" : warnings?.length ? "Disponible · revisa los avisos" : "Disponible"}</span>
                     <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#08786f]">Ver rutina <ArrowRight size={15} aria-hidden="true" className="motion-safe:transition-transform group-hover:translate-x-1" /></span>
                   </span>
                 </button></article>)}</div>

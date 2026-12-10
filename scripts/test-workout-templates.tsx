@@ -29,6 +29,15 @@ async function main() {
   const byName = new Map(planning.map((exercise) => [exercise.name, exercise]));
   const home = { experience: "Nunca he entrenado", training_place: "Casa", training_equipment: ["dumbbell", "bench", "backpack", "resistance_band", "step"], restrictions: [] };
   const gym = { ...home, training_place: "Gimnasio" };
+  const assertInjuriesDoNotAlter = (item: Parameters<typeof reviewWorkoutTemplate>[0], profile: NonNullable<Parameters<typeof reviewWorkoutTemplate>[1]>, baseline: ReturnType<typeof reviewWorkoutTemplate>) => {
+    for (const restrictions of [["shoulder_injury"], ["knee_injury", "back_injury"], ["elbow_injury", "wrist_injury"]]) {
+      const injured = reviewWorkoutTemplate(item, { ...profile, restrictions }, planning, cards);
+      assert.deepEqual(injured.issues, baseline.issues, item.id);
+      assert.deepEqual(injured.template.days, baseline.template.days, item.id);
+      assert.deepEqual(injured.resolvedDays, baseline.resolvedDays, item.id);
+      assert.ok(injured.warnings.some((warning) => warning.includes("no se ha adaptado") && warning.includes("profesional sanitario")), item.id);
+    }
+  };
   assert.equal(workoutTemplates.length, 31);
   assert.equal(new Set(workoutTemplates.map((template) => template.id)).size, workoutTemplates.length);
   for (const place of ["Casa", "Gimnasio"] as const) for (const level of ["beginner", "intermediate"] as const) {
@@ -38,6 +47,7 @@ async function main() {
       const profile = { ...(place === "Casa" ? home : gym), experience: level === "beginner" ? home.experience : "Entre 1 y 3 años", days_per_week: template.days.length };
       const review = reviewWorkoutTemplate(template, profile, planning, cards);
       assert.deepEqual(review.issues, [], `${template.id}: ${review.issues.join(" ")}`);
+      assertInjuriesDoNotAlter(template, profile, review);
       assert.equal(review.resolvedDays.length, template.days.length);
       assert.equal(review.template.minutes, Math.ceil(Math.max(...review.template.days.map((day) => estimateStrengthSeconds(day.exercises))) / 60));
       for (const [index, day] of review.template.days.entries()) {
@@ -69,9 +79,13 @@ async function main() {
   const short = reviewWorkoutTemplate(template, { ...home, session_duration_minutes: 10 }, planning, cards);
   assert.deepEqual(short.issues, []);
   assert.ok(short.warnings.some((warning) => warning.includes("minutos")));
-  assert.ok(reviewWorkoutTemplate(template, { ...home, restrictions: ["shoulder_injury"] }, planning, cards).issues.length);
   assert.ok(reviewWorkoutTemplate(template, { ...home, training_equipment: null }, planning, cards).issues.some((issue) => issue.includes("material")));
-  assert.ok(reviewWorkoutTemplate(template, { ...home, restrictions: ["unknown_restriction"] }, planning, cards).issues.some((issue) => issue.includes("No se pueden verificar")));
+  const unknownInjury = reviewWorkoutTemplate(template, { ...home, restrictions: ["unknown_restriction"] }, planning, cards);
+  assert.deepEqual(unknownInjury.issues, []);
+  assert.ok(unknownInjury.warnings.some((warning) => warning.includes("no se han podido identificar")));
+  const invalidInjuries = reviewWorkoutTemplate(template, { ...home, restrictions: null }, planning, cards);
+  assert.deepEqual(invalidInjuries.issues, []);
+  assert.ok(invalidInjuries.warnings.some((warning) => warning.includes("No hemos podido leer")));
   const fewerDays = reviewWorkoutTemplate(template, { ...home, days_per_week: 4 }, planning, cards);
   assert.deepEqual(fewerDays.issues, []);
   assert.ok(fewerDays.warnings.some((warning) => warning.includes("2 días") && warning.includes("perfil indica 4")));
@@ -80,7 +94,7 @@ async function main() {
   assert.deepEqual(moreDays.issues, []);
   assert.ok(moreDays.warnings.some((warning) => warning.includes("4 días") && warning.includes("perfil indica 2")));
   assert.equal(moreDays.resolvedDays.length, 4);
-  assert.ok(reviewWorkoutTemplate(template, { ...home, days_per_week: 4, restrictions: ["shoulder_injury"] }, planning, cards).issues.length);
+  assertInjuriesDoNotAlter(template, { ...home, days_per_week: 4 }, fewerDays);
   const split = workoutTemplates.find((item) => item.id === "base-gimnasio-beginner-4")!;
   const missingBiceps = reviewWorkoutTemplate(split, { ...gym, days_per_week: 4 }, planning.filter((item) => item.primaryMuscle !== "biceps"), cards);
   assert.ok(missingBiceps.issues.some((issue) => issue.includes("Espalda y bíceps") && issue.includes("Bíceps")));
@@ -94,12 +108,12 @@ async function main() {
     assert.ok(item.evidence.differences.length && item.evidence.guidance.length);
     const review = reviewWorkoutTemplate(item, { ...gym, days_per_week: item.days.length }, planning, cards);
     assert.deepEqual(review.issues, [], `${item.id}: ${review.issues.join(" ")}`);
+    assertInjuriesDoNotAlter(item, { ...gym, days_per_week: item.days.length }, review);
     assert.deepEqual(review.template.days.map((day) => day.exercises.length), item.days.length === 2 ? [9, 9] : [4, 5, 4, 5]);
     assert.ok(review.template.days.every((day) => day.exercises.every((exercise) => exercise.sets === 3 && exercise.restSeconds === 60)));
     assert.equal(review.template.minutes, Math.ceil(Math.max(...review.template.days.map((day) => estimateStrengthSeconds(day.exercises))) / 60));
     const missing = reviewWorkoutTemplate(item, { ...gym, days_per_week: item.days.length }, planning.filter((exercise) => exercise.name !== "Puente de glúteos con peso corporal"), cards);
     assert.ok(missing.issues.some((issue) => issue.includes("Puente de glúteos con peso corporal")));
-    assert.ok(reviewWorkoutTemplate(item, { ...gym, days_per_week: item.days.length, restrictions: ["shoulder_injury"] }, planning, cards).issues.length);
   }
   const addedStudies = workoutTemplates.filter((item) => item.variant === "study" && !item.id.startsWith("estudio-pedersen-"));
   assert.equal(addedStudies.length, 9);
@@ -112,6 +126,7 @@ async function main() {
     };
     const review = reviewWorkoutTemplate(item, profile, planning, cards);
     assert.deepEqual(review.issues, [], `${item.id}: ${review.issues.join(" ")}`);
+    assertInjuriesDoNotAlter(item, profile, review);
     assert.equal(review.resolvedDays.length, item.days.length);
     for (const day of review.template.days) {
       assert.ok(day.exercises.length >= 4, `${item.id}: ${day.name}`);
@@ -125,13 +140,12 @@ async function main() {
       experience: "Entre 3 y 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0],
       daysPerWeek: 4, sessionMinutes: 60, mealCount: 4, trainingPlace: "Gimnasio", trainingEquipment: gymEquipmentPreset(), restrictions: [],
     }, planning, { allowAdaptation: true });
-    assert.equal(selected.structure, advanced.name, "La rutina avanzada debe poder seleccionarse con el catálogo real.");
-    assert.deepEqual(selected.days.map((day) => day.exercises.map((item) => item.name)), advanced.days.map((day) => day.exercises.map((item) => item.name)));
+    assert.notEqual(selected.structure, advanced.name, "La plantilla con dos series no debe seleccionarse automáticamente.");
+    assert.ok(selected.days.every((day) => day.exercises.every((exercise) => exercise.sets >= 3 && exercise.sets <= 4)));
     assert.equal(review.template.minutes, Math.ceil(Math.max(...review.template.days.map((day) => estimateStrengthSeconds(day.exercises))) / 60) + (item.estimatedExtraMinutes ?? 0));
     const missingName = item.days[0].exercises[0].name;
     const missing = reviewWorkoutTemplate(item, profile, planning.filter((exercise) => exercise.name !== missingName), cards);
     assert.ok(missing.issues.some((issue) => issue.includes(missingName)));
-    assert.ok(reviewWorkoutTemplate(item, { ...profile, restrictions: ["shoulder_injury"] }, planning, cards).issues.length);
     assert.ok(reviewWorkoutTemplate(item, { ...profile, session_duration_minutes: 10 }, planning, cards).warnings.some((warning) => warning.includes("minutos")));
     if (item.place === "Casa") {
       assert.ok(reviewWorkoutTemplate(item, { ...profile, training_equipment: [] }, planning, cards).issues.length);
@@ -152,7 +166,6 @@ async function main() {
     assert.ok(day.exercises.every((item) => item.sets === 2 && item.repetitions === "8-12" && item.restSeconds === 90));
   }
   assert.ok(reviewWorkoutTemplate(dow, { ...gym, days_per_week: 3 }, planning.filter((item) => item.name !== dowNames[2]), cards).issues.some((issue) => issue.includes(dowNames[2])));
-  assert.ok(reviewWorkoutTemplate(dow, { ...gym, days_per_week: 3, restrictions: ["shoulder_injury"] }, planning, cards).issues.length);
   assert.ok(reviewWorkoutTemplate(dow, { ...gym, days_per_week: 2 }, planning, cards).warnings.some((warning) => warning.includes("días")));
   assert.ok(reviewWorkoutTemplate(dow, { ...gym, days_per_week: 3, session_duration_minutes: 10 }, planning, cards).warnings.some((warning) => warning.includes("minutos")));
   const connelly = workoutTemplates.find((item) => item.id === "estudio-connelly-casa-principiante-3")!;
@@ -198,6 +211,8 @@ async function main() {
   assert.match(markup, /Entrenar en casa/);
   assert.match(markup, /Entrenar en gimnasio/);
   assert.match(markup, /Revisar compatibilidad/);
+  assert.match(markup, /la rutina no se adapta a lesiones o molestias/);
+  assert.doesNotMatch(markup, /Compatible con tu perfil/);
   const advancedOption = { template: { ...template, id: "fixture-avanzada", level: "advanced" as const }, issues: [], warnings: ["Revisa tu perfil."] };
   const advancedMarkup = renderToStaticMarkup(React.createElement(WorkoutTemplateLibrary, { options: [advancedOption], catalog: manual.catalog, busy: false, message: null, onBack: () => {}, onUse: () => {}, onClearMessage: () => {} }));
   assert.match(advancedMarkup, /Avanzado.*1 rutina/);

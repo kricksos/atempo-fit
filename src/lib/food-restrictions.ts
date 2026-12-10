@@ -29,6 +29,14 @@ export function foodRestrictionLabelsFromRestrictions(restrictions: unknown): st
   return labels.length ? labels : ["Ninguna"];
 }
 
+export function sameFoodRestrictions(left: unknown, right: unknown) {
+  if (!Array.isArray(left) || !Array.isArray(right) ||
+      !left.every((item) => typeof item === "string") || !right.every((item) => typeof item === "string")) return false;
+  const leftSet = new Set(left);
+  const rightSet = new Set(right);
+  return leftSet.size === rightSet.size && [...leftSet].every((item) => rightSet.has(item));
+}
+
 export function foodAllowedForRestrictions(foodName: string, restrictions: string[]) {
   const activeRestrictions = new Set(restrictions);
   const food = foodName.toLowerCase();

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { generateInitialPlan, parsePlanningProfile, PlanningAvailabilityError } from "@/features/planning/engine";
 import { adaptationGate, adaptationTokenSchema, readOptionalJson } from "@/features/planning/adaptation-gate";
+import { canApplyWorkoutAdaptationAutomatically } from "@/features/planning/workout-planner";
 import { getPlanningExerciseCatalog } from "@/lib/exercise-catalog";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -25,8 +26,11 @@ export async function POST(request: Request) {
       ? await db.from("workout_plan_versions").select("id").eq("workout_plan_id", activePlan.id).eq("active", true).maybeSingle()
       : { data: null, error: null };
     if (activeVersion.error) throw activeVersion.error;
-    const generated = generateInitialPlan(parsePlanningProfile(profile), await getPlanningExerciseCatalog(), { allowAdaptation: true });
-    const gate = adaptationGate(generated, parsed.data.adaptationToken, { scope: "automatic", userId: auth.user.id, profile, activePlan, activeVersion: activeVersion.data });
+    const planningProfile = parsePlanningProfile(profile);
+    const planningCatalog = await getPlanningExerciseCatalog();
+    const generated = generateInitialPlan(planningProfile, planningCatalog, { allowAdaptation: true, requireCatalog: true });
+    const automaticAdaptation = canApplyWorkoutAdaptationAutomatically(planningProfile, planningCatalog, generated);
+    const gate = adaptationGate(generated, parsed.data.adaptationToken, { scope: "automatic", userId: auth.user.id, profile, activePlan, activeVersion: activeVersion.data }, automaticAdaptation);
     if (gate) return gate;
     const { data: run, error: runError } = await db.from("plan_generation_runs").insert({ user_id: auth.user.id, run_type: "manual_regeneration", status: "pending", input_snapshot: profile, engine_version: "rules-v2" }).select("id").single();
     if (runError || !run) throw runError ?? new Error("Unable to start workout generation.");

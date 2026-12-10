@@ -94,6 +94,18 @@ function weeklyShoppingList(meals: NutritionMeal[]) {
   return [...totals.entries()].map(([name, details]) => ({ name, ...details })).sort((a, b) => a.role.localeCompare(b.role) || a.name.localeCompare(b.name));
 }
 
+async function regenerateMealsOut() {
+  const response = await fetch("/api/plans/nutrition/regenerate", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preserveFoods: true }),
+  });
+  if (response.status === 409) {
+    const data: unknown = await response.json();
+    if (data && typeof data === "object" && "code" in data && data.code === "nutrition_review_required") return "review";
+  }
+  if (!response.ok) throw new Error("No hemos podido recalcular tu dieta.");
+  return "updated";
+}
+
 export function NutritionPlan({ meals, alternatives, foodIds, mealCount, todayCompletedMealIds, completedDates, reference, mealsOutSlots = [], readOnly = false }: NutritionPlanProps) {
   const router = useRouter();
   const assistantTriggerRef = useRef<HTMLButtonElement>(null);
@@ -107,6 +119,7 @@ export function NutritionPlan({ meals, alternatives, foodIds, mealCount, todayCo
   const [savingMealsOut, setSavingMealsOut] = useState(false);
   const [mealsOutError, setMealsOutError] = useState<string | null>(null);
   const [mealsOutNeedsRegeneration, setMealsOutNeedsRegeneration] = useState(false);
+  const [mealsOutNeedsReview, setMealsOutNeedsReview] = useState(false);
   const [isChangingMealCount, setIsChangingMealCount] = useState(false);
   const [mealCountError, setMealCountError] = useState<string | null>(null);
   const [savingAlternative, setSavingAlternative] = useState(false);
@@ -139,6 +152,7 @@ export function NutritionPlan({ meals, alternatives, foodIds, mealCount, todayCo
     setSavingMealsOut(true);
     setMealsOutError(null);
     setMealsOutNeedsRegeneration(false);
+    setMealsOutNeedsReview(false);
     let preferenceSaved = false;
     try {
       const response = await fetch("/api/profile/meals-out", {
@@ -146,10 +160,10 @@ export function NutritionPlan({ meals, alternatives, foodIds, mealCount, todayCo
       });
       if (!response.ok) throw new Error("No hemos podido guardar tus comidas fuera de casa.");
       preferenceSaved = true;
-      const regenerated = await fetch("/api/plans/nutrition/regenerate", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preserveFoods: true }),
-      });
-      if (!regenerated.ok) throw new Error("No se ha podido recalcular la dieta.");
+      if (await regenerateMealsOut() === "review") {
+        setMealsOutNeedsReview(true);
+        setMealsOutError("Hemos guardado la preferencia, pero tu dieta sigue pendiente de revisión. Revísala para aplicar los cambios.");
+      }
       router.refresh();
     } catch (error) {
       if (!preferenceSaved) setSelectedMealsOutSlots(previousSlots);
@@ -164,11 +178,14 @@ export function NutritionPlan({ meals, alternatives, foodIds, mealCount, todayCo
   async function retryMealsOutRegeneration() {
     setSavingMealsOut(true);
     setMealsOutError(null);
+    setMealsOutNeedsReview(false);
     try {
-      const response = await fetch("/api/plans/nutrition/regenerate", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ preserveFoods: true }),
-      });
-      if (!response.ok) throw new Error("No hemos podido recalcular tu dieta. Inténtalo de nuevo.");
+      if (await regenerateMealsOut() === "review") {
+        setMealsOutNeedsRegeneration(false);
+        setMealsOutNeedsReview(true);
+        setMealsOutError("Tu dieta sigue pendiente de revisión. Revísala para aplicar los cambios.");
+        return;
+      }
       setMealsOutNeedsRegeneration(false);
       router.refresh();
     } catch {
@@ -293,7 +310,7 @@ export function NutritionPlan({ meals, alternatives, foodIds, mealCount, todayCo
           <h2 className="text-base font-bold">Herramientas</h2><p className="mt-1 text-xs leading-5 text-[#71858c]">Tu plan y tus opciones, cuando las necesites.</p>
           <div className="mt-3 divide-y divide-[#edf1f2]">{([{ id: "settings", label: "Gestionar alimentación", icon: ChefHat }, { id: "outside", label: "Comidas fuera de casa", icon: MapPin }, { id: "shopping", label: "Lista de compra", icon: ShoppingBasket }] as const).map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => setOpenTool(openTool === id ? null : id)} aria-expanded={openTool === id} className={`flex min-h-14 w-full items-center gap-3 rounded-lg text-left text-sm font-semibold ${focus}`}><Icon size={18} className="text-[#b6503c]" aria-hidden="true" /><span className="flex-1">{label}</span><ChevronDown size={17} className={openTool === id ? "rotate-180" : ""} aria-hidden="true" /></button>)}</div>
           {openTool === "settings" && <div className="rounded-xl bg-[#f7f9f9] p-3"><p className="text-xs font-semibold text-[#526e69]">Comidas al día</p><div className="mt-2 flex flex-wrap gap-2">{[3, 4, 5, 6].map((option) => <button key={option} type="button" disabled={readOnly || isChangingMealCount || option === mealCount} onClick={() => void changeMealCount(option)} className={`min-h-10 min-w-10 rounded-full border px-3 text-sm font-semibold disabled:opacity-60 ${option === mealCount ? "border-[#b6503c] bg-[#fff1ed] text-[#9f4b39]" : "border-[#e1e7eb] bg-white text-[#526e69]"} ${focus}`}>{option}</button>)}</div>{isChangingMealCount && <p className="mt-2 text-xs text-[#526e69]">Actualizando dieta...</p>}{mealCountError && <p role="alert" className="mt-2 text-xs font-semibold text-[#a64e3c]">{mealCountError}</p>}<Link href="/nutrition/builder" className={`mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-[#b6503c] px-4 text-xs font-semibold text-white ${focus}`}><ChefHat size={15} aria-hidden="true" /> Gestionar dietas</Link></div>}
-          {openTool === "outside" && <div className="rounded-xl bg-[#f7f9f9] p-3"><p className="text-xs leading-5 text-[#526e75]">Marca las comidas que te cuesta hacer en casa para adaptar tu dieta.</p><div className="mt-3 flex flex-wrap gap-2">{mealOutOptions.map((option) => <button key={option.id} type="button" disabled={readOnly || savingMealsOut} aria-pressed={selectedMealsOutSlots.includes(option.id)} onClick={() => void toggleMealOutSlot(option.id)} className={`min-h-10 rounded-full border px-3 text-xs font-semibold disabled:opacity-50 ${selectedMealsOutSlots.includes(option.id) ? "border-[#b6503c] bg-[#fff1ed] text-[#9f4b39]" : "border-[#dce6e6] bg-white text-[#526e75]"} ${focus}`}>{option.label}</button>)}</div>{savingMealsOut && <p className="mt-2 text-xs text-[#526e69]">Guardando preferencia...</p>}{mealsOutError && <p role="alert" className="mt-2 text-xs font-semibold text-[#a64e3c]">{mealsOutError}</p>}{mealsOutNeedsRegeneration && <button type="button" disabled={savingMealsOut} onClick={() => void retryMealsOutRegeneration()} className={`mt-2 min-h-10 rounded-full border border-[#e4d7d2] bg-white px-3 text-xs font-semibold text-[#9f4b39] disabled:opacity-50 ${focus}`}>Reintentar cálculo</button>}</div>}
+          {openTool === "outside" && <div className="rounded-xl bg-[#f7f9f9] p-3"><p className="text-xs leading-5 text-[#526e75]">Marca las comidas que te cuesta hacer en casa para adaptar tu dieta.</p><div className="mt-3 flex flex-wrap gap-2">{mealOutOptions.map((option) => <button key={option.id} type="button" disabled={readOnly || savingMealsOut} aria-pressed={selectedMealsOutSlots.includes(option.id)} onClick={() => void toggleMealOutSlot(option.id)} className={`min-h-10 rounded-full border px-3 text-xs font-semibold disabled:opacity-50 ${selectedMealsOutSlots.includes(option.id) ? "border-[#b6503c] bg-[#fff1ed] text-[#9f4b39]" : "border-[#dce6e6] bg-white text-[#526e75]"} ${focus}`}>{option.label}</button>)}</div>{savingMealsOut && <p className="mt-2 text-xs text-[#526e69]">Guardando preferencia...</p>}{mealsOutError && <p role="alert" className="mt-2 text-xs font-semibold text-[#a64e3c]">{mealsOutError}</p>}{mealsOutNeedsReview && <Link href="/checkin?mode=nutrition" className={`mt-2 inline-flex min-h-10 items-center rounded-full border border-[#e4d7d2] bg-white px-3 text-xs font-semibold text-[#9f4b39] ${focus}`}>Revisar mi dieta</Link>}{mealsOutNeedsRegeneration && <button type="button" disabled={savingMealsOut} onClick={() => void retryMealsOutRegeneration()} className={`mt-2 min-h-10 rounded-full border border-[#e4d7d2] bg-white px-3 text-xs font-semibold text-[#9f4b39] disabled:opacity-50 ${focus}`}>Reintentar cálculo</button>}</div>}
           {openTool === "shopping" && <div className="rounded-xl bg-[#f7f9f9] p-3"><p className="text-xs leading-5 text-[#526e75]">Cantidades orientativas para 7 días repitiendo el plan, con las opciones seleccionadas.</p><ul className="mt-2 space-y-2">{shoppingList.map((item) => <li key={item.name} className="flex justify-between gap-3 text-xs text-[#526e75]"><span>{item.name}</span><span>{Math.round(item.grams)} g</span></li>)}</ul></div>}
         </section>
       </aside>

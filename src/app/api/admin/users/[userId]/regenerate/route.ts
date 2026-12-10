@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { generateInitialPlan, parsePlanningProfile, PlanningAvailabilityError } from "@/features/planning/engine";
 import { adaptationGate, adaptationTokenSchema } from "@/features/planning/adaptation-gate";
+import { canApplyWorkoutAdaptationAutomatically } from "@/features/planning/workout-planner";
 import { getPlanningExerciseCatalog } from "@/lib/exercise-catalog";
 
 const schema = z.object({ type: z.enum(["workout", "nutrition"]), adaptationToken: adaptationTokenSchema });
@@ -33,9 +34,12 @@ export async function POST(request: Request, context: Context) {
       ? await db.from("workout_plan_versions").select("id, version_number").eq("workout_plan_id", workoutResult.data.id).eq("active", true).maybeSingle()
       : { data: null, error: null };
     if (previousResult.error) throw previousResult.error;
-    const current = generateInitialPlan(parsePlanningProfile(profile), parsed.data.type === "workout" ? await getPlanningExerciseCatalog() : [], { allowAdaptation: parsed.data.type === "workout" });
+    const planningProfile = parsePlanningProfile(profile);
+    const catalog = parsed.data.type === "workout" ? await getPlanningExerciseCatalog() : [];
+    const current = generateInitialPlan(planningProfile, catalog, { allowAdaptation: parsed.data.type === "workout", requireCatalog: parsed.data.type === "workout" });
     if (parsed.data.type === "workout") {
-      const gate = adaptationGate(current, parsed.data.adaptationToken, { scope: "admin", actorId: auth.user.id, userId, profile, workoutPlan: workoutResult.data, previousVersion: previousResult.data });
+      const automaticAdaptation = canApplyWorkoutAdaptationAutomatically(planningProfile, catalog, current);
+      const gate = adaptationGate(current, parsed.data.adaptationToken, { scope: "admin", actorId: auth.user.id, userId, profile, workoutPlan: workoutResult.data, previousVersion: previousResult.data }, automaticAdaptation);
       if (gate) return gate;
     }
     const { data: run, error: runError } = await db.from("plan_generation_runs").insert({ user_id: userId, run_type: "manual_regeneration", status: "pending", input_snapshot: profile, engine_version: "admin-v1" }).select("id").single();

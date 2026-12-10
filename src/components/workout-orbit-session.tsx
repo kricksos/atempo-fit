@@ -55,6 +55,7 @@ export function OrbitSession({ workoutName, exercise, activeIndex, exerciseCount
           <div className="p-5 sm:p-7">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#9df0dc]">Ejercicio {String(activeIndex + 1).padStart(2, "0")}</p>
             <h1 className="mt-3 break-words text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">{exercise.name}</h1>
+            {exercise.description && <p className="mt-3 text-sm leading-6 text-[#c5dddd]">{exercise.description}</p>}
             <div className="mt-5 flex flex-wrap gap-2 text-sm text-[#c8dfdf]">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2"><Dumbbell size={15} aria-hidden="true" /> {exercise.sets} {exercise.sets === 1 ? "serie" : "series"} · {prescription}{timed ? "" : " repeticiones"}</span>
               <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2"><Clock3 size={15} aria-hidden="true" /> Descanso: {exercise.restSeconds} s</span>

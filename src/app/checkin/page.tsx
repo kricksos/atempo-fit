@@ -9,6 +9,7 @@ import { questionnaireFocus } from "@/components/questionnaire-workspace";
 import { foodRestrictionLabelsFromRestrictions } from "@/lib/food-restrictions";
 import { injuryLabelsFromRestrictions } from "@/lib/injuries";
 import { priorityLabelsFromTags } from "@/lib/priorities";
+import { isFiveDayDistribution, isFourDayDistribution, isSixDayDistribution, isWorkoutDistribution } from "@/lib/workout-distribution";
 import { isExerciseEquipment } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -31,10 +32,22 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
   if (!premiumAccess && (checkinMode === "nutrition" || checkinMode === "general")) redirect("/dashboard?tab=nutrition");
 
   const db = createAdminClient();
-  const { data: profile, error: profileError } = await db.from("profiles").select("name, primary_goal, experience, training_continuity, training_technique, days_per_week, session_duration_minutes, training_place, training_equipment, restrictions, food_restrictions, priorities").eq("user_id", auth.user.id).maybeSingle();
+  const { data: profile, error: profileError } = await db.from("profiles").select("name, primary_goal, experience, training_continuity, training_technique, days_per_week, workout_distribution, workout_distribution_four, workout_distribution_five, workout_distribution_six, session_duration_minutes, training_place, training_equipment, restrictions, food_restrictions, priorities").eq("user_id", auth.user.id).maybeSingle();
   if (profileError) throw profileError;
 
   if (!profile) return <SecondaryState kind="profile" />;
+  if (profile.workout_distribution !== undefined && !isWorkoutDistribution(profile.workout_distribution)) {
+    throw new Error("La distribución de entrenamiento guardada no es válida.");
+  }
+  if (profile.workout_distribution_four !== undefined && !isFourDayDistribution(profile.workout_distribution_four)) {
+    throw new Error("La distribución de cuatro días guardada no es válida.");
+  }
+  if (profile.workout_distribution_five !== undefined && !isFiveDayDistribution(profile.workout_distribution_five)) {
+    throw new Error("La distribución de cinco días guardada no es válida.");
+  }
+  if (profile.workout_distribution_six !== undefined && !isSixDayDistribution(profile.workout_distribution_six)) {
+    throw new Error("La distribución de seis días guardada no es válida.");
+  }
   if (profile.training_equipment !== null && (!Array.isArray(profile.training_equipment) || !profile.training_equipment.every((item) => typeof item === "string" && isExerciseEquipment(item)))) {
     throw new Error("El material guardado en el perfil no es válido.");
   }
@@ -73,6 +86,10 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
       initialContinuity={profile.training_continuity}
       initialTechnique={profile.training_technique}
       initialDaysPerWeek={profile.days_per_week ?? 3}
+      initialWorkoutDistribution={profile.workout_distribution ?? "full_body"}
+      initialWorkoutDistributionFour={profile.workout_distribution_four ?? "automatic"}
+      initialWorkoutDistributionFive={profile.workout_distribution_five ?? "automatic"}
+      initialWorkoutDistributionSix={profile.workout_distribution_six ?? "automatic"}
       initialSessionDuration={profile.session_duration_minutes ?? 60}
       initialTrainingPlace={trainingPlace}
       initialTrainingEquipment={profile.training_equipment}

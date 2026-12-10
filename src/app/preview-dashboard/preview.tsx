@@ -7,6 +7,7 @@ import Link from "next/link";
 import { DashboardTabs } from "@/components/dashboard-tabs";
 import { NextStepPanel, PlanReviewNotice } from "@/components/next-step-panel";
 import { NutritionPlan } from "@/components/nutrition-plan";
+import { NutritionRestrictionNotice } from "@/components/nutrition-restriction-notice";
 import { NutritionSummaryCard } from "@/components/nutrition-summary-card";
 import { ProgressCheckinForm } from "@/components/progress-checkin-form";
 import { ProgressReviewBanner } from "@/components/progress-review-banner";
@@ -14,6 +15,7 @@ import { ProgressSummaryCard } from "@/components/progress-summary-card";
 import { TrainingDaysPanel } from "@/components/training-days-panel";
 import { TrainingManagementCard } from "@/components/training-management-card";
 import { WeeklyActivityCard } from "@/components/weekly-activity-card";
+import { WorkoutInjuryNotice } from "@/components/workout-injury-notice";
 
 export function DashboardDesignPreview({ colorStudy = false }: { colorStudy?: boolean }) {
   const [notice, setNotice] = useState("");
@@ -62,10 +64,11 @@ export function DashboardDesignPreview({ colorStudy = false }: { colorStudy?: bo
       <DashboardTabs
         premiumAccess
         overview={<><div className="grid gap-4 lg:grid-cols-[1.4fr_0.8fr]"><NextStepPanel {...nextStep} />{activityCard}</div><div className="mt-4 grid gap-4 md:grid-cols-2">{nutritionCard}{progressCard}</div></>}
-        trainingStep={<NextStepPanel {...nextStep} compact />}
+        trainingStep={<div className="space-y-4"><WorkoutInjuryNotice restrictions={["shoulder_injury"]} planSource="manual" planSnapshot={{ restrictions: ["shoulder_injury"] }} reviewNeeded={false} /><NextStepPanel {...nextStep} compact /></div>}
         reviewNotice={reviewPending ? <PlanReviewNotice message={review.planReviewMessage} href={review.planReviewHref} action={review.planReviewAction} /> : null}
+        nutritionNotice={<NutritionRestrictionNotice restrictions={["nuts"]} hasActivePlan planSnapshot={{ food_restrictions: ["nuts"] }} reviewNeeded={false} />}
         trainingManagement={<div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) { event.preventDefault(); event.stopPropagation(); } }}><TrainingManagementCard /></div>}
-        training={<div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) { event.preventDefault(); event.stopPropagation(); } }}><TrainingDaysPanel days={trainingDays} scheduledId={trainingDays[1].id} scheduledIndex={1} completedToday={false} nameFor={(name) => name.slice(0, -2)} variantFor={(name) => `Variante ${name.slice(-1)}`} cardioPreferences={[]} additionalSuggestions={[]} defaultCardio={null} preview /></div>}
+        training={<div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) { event.preventDefault(); event.stopPropagation(); } }}><TrainingDaysPanel days={trainingDays} scheduledId={trainingDays[1].id} scheduledIndex={1} completedToday={false} nameFor={(name) => name.slice(0, -2)} variantFor={(name) => `Variante ${name.slice(-1)}`} cardioPreferences={[]} additionalSuggestions={[]} defaultCardio={null} routineOrigin="manual" hasInjury preview /></div>}
         nutrition={<div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) { event.preventDefault(); event.stopPropagation(); } }}><NutritionPlan meals={sampleMeals} alternatives={{ protein: ["Pavo", "Tofu firme"] }} foodIds={{}} mealCount={3} todayCompletedMealIds={sampleMealIds} completedDates={sampleCompletedDates} reference={{ calories: 2100, proteinGrams: 140, carbsGrams: 240, fatsGrams: 65 }} mealsOutSlots={["lunch"]} readOnly /></div>}
         progress={<div onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) { event.preventDefault(); event.stopPropagation(); } }} className="space-y-6"><ProgressReviewBanner href="#" /><fieldset disabled><ProgressCheckinForm latestCheckin={null} initialTargetWeightKg={70} latestMeasurement={measurement} previousMeasurement={{ ...measurement, measuredAt: "2026-01-01", weightKg: 74.1 }} primaryGoal="Pérdida de peso" activeInjuries={[]} activeFoodRestrictions={[]} disablePersonalizationSave /></fieldset></div>}
       />

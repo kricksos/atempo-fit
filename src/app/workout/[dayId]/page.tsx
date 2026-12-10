@@ -23,7 +23,7 @@ export default async function WorkoutDayPage({ params }: Props) {
   const { data: plan } = version ? await client.from("workout_plans").select("user_id").eq("id", version.workout_plan_id).single() : { data: null };
   if (!day || plan?.user_id !== authData.user.id) notFound();
   const [{ data: profile, error: profileError }, { data: versionDays, error: daysError }, { data: cardioPreferences, error: cardioError }] = await Promise.all([
-    client.from("profiles").select("primary_goal, experience, training_place").eq("user_id", authData.user.id).maybeSingle(),
+    client.from("profiles").select("primary_goal, experience, training_place, restrictions").eq("user_id", authData.user.id).maybeSingle(),
     client.from("workout_days").select("id").eq("workout_plan_version_id", day.workout_plan_version_id).order("order_number"),
     client.from("cardio_preferences").select("session_key, workout_day_id, modality, duration_minutes, intensity, enabled").eq("user_id", authData.user.id),
   ]);
@@ -39,12 +39,12 @@ export default async function WorkoutDayPage({ params }: Props) {
   if (exercisesError) throw exercisesError;
   if (!workoutExercises?.length) return <SecondaryState kind="workout" />;
   const exerciseIds = workoutExercises?.map((exercise) => exercise.exercise_id) ?? [];
-  const { data: catalog, error: catalogError } = exerciseIds.length > 0 ? await client.from("exercises").select("id, name").in("id", exerciseIds) : { data: [], error: null };
+  const { data: catalog, error: catalogError } = exerciseIds.length > 0 ? await client.from("exercises").select("id, name, description, media_source").in("id", exerciseIds) : { data: [], error: null };
   if (catalogError) throw catalogError;
   const exercises = (workoutExercises ?? []).map((exercise) => {
     const catalogExercise = (catalog ?? []).find((item) => item.id === exercise.exercise_id);
     const name = getExerciseDisplayName(catalogExercise?.name ?? "Ejercicio");
-    return { id: exercise.exercise_id, name, sets: exercise.sets, repetitions: exercise.repetitions, restSeconds: exercise.rest_seconds, media: getExerciseMedia(name), illustration: Boolean(getExerciseIllustration(name)) };
+    return { id: exercise.exercise_id, name, sets: exercise.sets, repetitions: exercise.repetitions, restSeconds: exercise.rest_seconds, media: getExerciseMedia(name), illustration: Boolean(getExerciseIllustration(name)), description: catalogExercise?.media_source === "atempo-home-equipment" ? catalogExercise.description : null };
   });
   const { data: previousSession } = await client.from("workout_sessions").select("id").eq("user_id", authData.user.id).eq("workout_day_id", day.id).eq("completed", true).order("completed_at", { ascending: false }).limit(1).maybeSingle();
   const { data: previousLogs, error: logsError } = previousSession ? await client.from("exercise_logs").select("exercise_id, set_number, weight_kg, repetitions, duration_seconds").eq("workout_session_id", previousSession.id).order("set_number") : { data: [], error: null };
@@ -52,5 +52,6 @@ export default async function WorkoutDayPage({ params }: Props) {
   const lastPerformance: PreviousLog[] = (previousLogs ?? []).map((log) => ({ exerciseId: log.exercise_id, setNumber: log.set_number, weightKg: log.weight_kg ?? 0, repetitions: log.repetitions, durationSeconds: log.duration_seconds }));
 
   const workoutTitle = cardio ? `${day.name} · Cardio adicional: ${cardio.modalities[0]} ${cardio.durationMinutes} min (${cardio.intensity.toLowerCase()}; no se registra aquí)` : day.name;
-  return <WorkoutPlayerRebuilt workoutDayId={day.id} workoutName={workoutTitle} exercises={exercises} lastPerformance={lastPerformance} />;
+  const hasInjury = Array.isArray(profile?.restrictions) && profile.restrictions.length > 0;
+  return <WorkoutPlayerRebuilt workoutDayId={day.id} workoutName={workoutTitle} exercises={exercises} lastPerformance={lastPerformance} hasInjury={hasInjury} />;
 }

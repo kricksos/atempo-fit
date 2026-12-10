@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { drawExtendedExerciseImage } from "../src/components/extended-exercise-image.tsx";
@@ -40,5 +41,18 @@ for (const frame of ["start", "end"]) {
       }
     }
   }
+}
+const manifest = JSON.parse(await readFile(join("data", "generated-illustrations", "released.json"), "utf8"));
+const domesticIds = Object.values(manifest).map((entry) => entry.id)
+  .filter((id) => id.startsWith("backpack-") || id.startsWith("water-"));
+assert.ok(domesticIds.length > 0, "Faltan las ilustraciones de material doméstico.");
+for (const id of domesticIds) {
+  const frames = await Promise.all(["start", "end"].map((frame) =>
+    readFile(join("public", "exercises", "generated-illustrations", id, `${frame}.webp`))));
+  const sizes = await Promise.all(frames.map((frame) => sharp(frame).metadata()));
+  assert.notDeepEqual(frames[0], frames[1], `${id}: las posiciones deben ser diferentes`);
+  assert.deepEqual([sizes[0].width, sizes[0].height], [sizes[1].width, sizes[1].height], id);
+  assert.equal(sizes[0].format, "webp", id);
+  assert.equal(sizes[0].width, Math.ceil(sizes[0].height * 4 / 3), id);
 }
 console.log("Fondos prolongados: pruebas correctas.");

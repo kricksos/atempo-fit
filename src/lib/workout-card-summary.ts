@@ -1,7 +1,7 @@
 import { muscleGroupLabels, normalizeSummaryMuscle } from "@/lib/exercise-muscles";
 import { estimateStrengthSeconds } from "@/features/planning/strength-estimate";
 
-type Exercise = { id: string; primaryMuscle: string | null; muscleGroups: string[] };
+type Exercise = { id: string; name?: string; primaryMuscle: string | null; muscleGroups: string[] };
 type Day = { id: string; name: string; orderNumber: number; exercises: Array<{ exerciseId: string; orderNumber: number; sets: number; restSeconds: number }> };
 type StoredExercise = { exercise_id: string; order_number: number; sets: number; rest_seconds: number };
 type DraftDay = { id: string; name: string; order_number: number; manual_workout_draft_exercises: StoredExercise[] };
@@ -40,7 +40,9 @@ export function summarizeWorkoutDays(days: Day[], lookup: Map<string, Exercise>)
     return {
       id: day.id, name: day.name, muscles: muscleGroupLabels(groups.map(normalizeSummaryMuscle)),
       exerciseCount: day.exercises.length, incomplete,
-      estimatedMinutes: validTime ? Math.ceil(estimateStrengthSeconds(day.exercises) / 60) : null,
+      estimatedMinutes: validTime ? Math.ceil(estimateStrengthSeconds(day.exercises.map((exercise) => ({
+        ...exercise, name: lookup.get(exercise.exerciseId)?.name,
+      }))) / 60) : null,
     };
   });
 }

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateInitialPlan, parsePlanningProfile, PlanningAvailabilityError } from "@/features/planning/engine";
 import { adaptationGate, adaptationTokenSchema, readOptionalJson } from "@/features/planning/adaptation-gate";
+import { canApplyWorkoutAdaptationAutomatically } from "@/features/planning/workout-planner";
 import { getPlanningExerciseCatalog } from "@/lib/exercise-catalog";
 
 const generateSchema = z.object({ mealCount: z.number().int().min(3).max(6).optional(), adaptationToken: adaptationTokenSchema });
@@ -89,8 +90,11 @@ export async function POST(request: Request) {
     }
 
     const profileWithMealCount = { ...profile, meal_count: body.mealCount ?? profile.meal_count ?? 4 };
-    const generatedPlan = generateInitialPlan(parsePlanningProfile(profileWithMealCount), await getPlanningExerciseCatalog(), { allowAdaptation: true });
-    const gate = adaptationGate(generatedPlan, body.adaptationToken, { scope: "initial", userId: authData.user.id, profileWithMealCount, existingPlan: existingPlan?.id, existingWorkoutVersionId, existingNutritionId, existingNutritionVersionId });
+    const planningProfile = parsePlanningProfile(profileWithMealCount);
+    const catalog = await getPlanningExerciseCatalog();
+    const generatedPlan = generateInitialPlan(planningProfile, catalog, { allowAdaptation: true, requireCatalog: true });
+    const automaticAdaptation = canApplyWorkoutAdaptationAutomatically(planningProfile, catalog, generatedPlan);
+    const gate = adaptationGate(generatedPlan, body.adaptationToken, { scope: "initial", userId: authData.user.id, profileWithMealCount, existingPlan: existingPlan?.id, existingWorkoutVersionId, existingNutritionId, existingNutritionVersionId }, automaticAdaptation);
     if (gate) return gate;
     if (existingPlan) {
       const { error: workoutDeleteError } = await supabase.from("workout_plans").delete().eq("id", existingPlan.id);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { GeneratedPlan, WorkoutAdaptation } from "@/features/planning/engine";
+import { estimateStrengthSeconds } from "@/features/planning/strength-estimate";
 
 const proposalSchema = z.object({
   structure: z.string().min(1),
@@ -21,11 +22,11 @@ export function WorkoutAdaptationNotice({ adaptations, proposal }: { adaptations
   const reviews = adaptations.filter((item) => item.kind === "review");
   return (
     <section className="w-full rounded-2xl border border-[#dcc996] bg-[#fff9e9] p-5 text-left text-[#504326]" aria-label="Rutina adaptada">
-      <h2 className="font-semibold">Revisa la rutina propuesta</h2>
+      <h2 className="font-semibold">{proposal ? "Revisa la rutina propuesta" : "Tu rutina tiene adaptaciones"}</h2>
       {days.length > 0 && <><p className="mt-2 text-sm leading-6">No se han podido cubrir todos los movimientos previstos con tu tiempo, material, nivel y restricciones. Estos días necesitan revisión y no son equivalentes a una rutina completa.</p>
       <ul className="mt-3 space-y-2 text-sm">
         {days.map((day) => (
-          <li key={day.dayIndex}><strong>Día {day.dayIndex} · {day.dayName}:</strong> {day.actualExercises} de {day.plannedExercises} ejercicios. Plazas sin cubrir: {day.unfilled.join(", ")}.</li>
+          <li key={day.dayIndex}><strong>Día {day.dayIndex} · {day.dayName}:</strong> {day.actualExercises} ejercicios incluidos. Plazas sin cubrir: {day.unfilled.join(", ")}.</li>
         ))}
       </ul></>}
       {coverage.map((item) => <p key={item.missingGroups.join(",")} className="mt-3 text-sm leading-6"><strong>Sin ejercicio principal programado para:</strong> {item.missingGroups.join(", ")}. Estos músculos pueden intervenir de forma secundaria en otros movimientos. El tiempo, material y restricciones limitan la selección.</p>)}
@@ -33,7 +34,7 @@ export function WorkoutAdaptationNotice({ adaptations, proposal }: { adaptations
       {proposal && <div className="mt-4 border-t border-[#dcc996] pt-4">
         <p className="font-semibold">{proposal.structure}</p>
         {proposal.days.map((day, index) => <div key={index} className="mt-3 text-sm">
-          <p className="font-semibold">Día {index + 1} · {day.name}</p>
+          <p className="font-semibold">Día {index + 1} · {day.name} · {Math.ceil(estimateStrengthSeconds(day.exercises) / 60)} min aprox.</p>
           <ul className="mt-1 list-disc pl-5">{day.exercises.map((exercise, exerciseIndex) =>
             <li key={`${exercise.name}-${exerciseIndex}`}>{exercise.name} · {exercise.sets} series · {exercise.repetitions} · {exercise.restSeconds} s descanso</li>)}</ul>
         </div>)}
