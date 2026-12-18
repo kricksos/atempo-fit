@@ -10,6 +10,8 @@ process.env.STRIPE_WEBHOOK_SECRET = "whsec_fixture";
 const freeId = "11111111-1111-4111-8111-111111111111";
 const paidId = "22222222-2222-4222-8222-222222222222";
 const adminId = "33333333-3333-4333-8333-333333333333";
+const assignedId = "44444444-4444-4444-8444-444444444444";
+const missingProfileId = "55555555-5555-4555-8555-555555555555";
 const nowSeconds = Math.floor(Date.now() / 1000);
 const periodEnd = nowSeconds + 30 * 86400;
 let user = { id: adminId, email: "admin@example.test", admin: true };
@@ -21,6 +23,7 @@ const tables = {
   profiles: [
     { user_id: freeId, subscription_plan: "free", subscription_status: "pending", subscription_renews_at: null, subscription_auto_renew: false, stripe_subscription_id: null },
     { user_id: paidId, subscription_plan: "monthly", subscription_status: "active", subscription_renews_at: new Date(periodEnd * 1000).toISOString(), subscription_auto_renew: true, stripe_subscription_id: "sub_paid" },
+    { user_id: assignedId, subscription_plan: "free", subscription_status: "pending", subscription_renews_at: null, subscription_auto_renew: false, stripe_subscription_id: null },
   ],
   premium_gifts: [],
   premium_gift_operation_locks: [],
@@ -121,7 +124,10 @@ const stripe = {
 
 const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
-  if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({ from: query }) };
+  if (request === "@/lib/supabase/admin") return { createAdminClient: () => ({
+    from: query,
+    auth: { admin: { getUserById: async (id) => ({ data: { user: { id } }, error: null }) } },
+  }) };
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) } }) };
   if (request === "@/lib/admin-access") return { isAdminUser: (authUser) => authUser.admin === true };
   if (request === "@/lib/stripe") return { getStripeClient: () => stripe, getStripePriceId: () => "price_monthly", getProfilePlanFromStripePlan: (plan) => ["monthly", "quarterly", "annual"].includes(plan) ? plan : "free" };
@@ -139,6 +145,21 @@ const request = (body) => new Request("http://localhost/test", { method: "POST",
 const context = (userId) => ({ params: Promise.resolve({ userId }) });
 
 async function main() {
+  user = { id: adminId, email: "admin@example.test", admin: true };
+  const auditCountBeforeAssignment = tables.audit_events.length;
+  assert.equal((await adminRoute.PATCH(request({ subscriptionPlan: "monthly" }), context(assignedId))).status, 200);
+  const assignedProfile = tables.profiles.find((row) => row.user_id === assignedId);
+  assert.equal(assignedProfile.subscription_plan, "monthly");
+  assert.equal(assignedProfile.subscription_status, "active");
+  assert.equal(assignedProfile.subscription_auto_renew, true);
+  assert.ok(Date.parse(assignedProfile.subscription_renews_at) > Date.now());
+  assert.equal(tables.audit_events.length, auditCountBeforeAssignment + 1);
+  const auditCountBeforeMissingProfile = tables.audit_events.length;
+  const missingProfileResponse = await adminRoute.PATCH(request({ subscriptionPlan: "monthly" }), context(missingProfileId));
+  assert.equal(missingProfileResponse.status, 404);
+  assert.match((await missingProfileResponse.json()).error, /no tiene un perfil/);
+  assert.equal(tables.audit_events.length, auditCountBeforeMissingProfile);
+
   user = { id: freeId, email: "free@example.test", admin: false };
   assert.equal((await giftRoute.POST(request({ months: 3 }), context(freeId))).status, 403);
   user = { id: adminId, email: "admin@example.test", admin: true };
@@ -283,7 +304,7 @@ async function main() {
   delete subscription.metadata.premium_gift_revoked;
   assert.equal((await remove(paidId, paidGift.id)).status, 409);
   assert.equal(subscription.status, "active");
-  console.log("Rutas: concesión, retirada, checkout, renovación y webhook comprobados con datos ficticios.");
+  console.log("Rutas: asignación manual, concesión, retirada, checkout, renovación y webhook comprobados con datos ficticios.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

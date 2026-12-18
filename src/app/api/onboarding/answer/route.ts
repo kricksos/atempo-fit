@@ -20,7 +20,7 @@ const answerSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const parsedBody = answerSchema.safeParse(await request.json());
+  const parsedBody = answerSchema.safeParse(await request.json().catch(() => null));
 
   if (!parsedBody.success) {
     return NextResponse.json({ error: "Invalid answer." }, { status: 400 });
@@ -40,7 +40,14 @@ export async function POST(request: Request) {
       .eq("session_token_hash", sessionTokenHash)
       .single();
 
-    if (sessionError || !session || session.status !== "active" || new Date(session.expires_at) <= new Date()) {
+    if (sessionError) {
+      console.error("Unable to read onboarding session for answer", {
+        code: sessionError.code,
+        message: sessionError.message,
+      });
+      return NextResponse.json({ error: "Unable to verify onboarding session." }, { status: 503 });
+    }
+    if (!session || session.status !== "active" || new Date(session.expires_at) <= new Date()) {
       return NextResponse.json({ error: "Onboarding session is invalid or expired." }, { status: 401 });
     }
 

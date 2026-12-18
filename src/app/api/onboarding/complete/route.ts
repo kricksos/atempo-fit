@@ -9,7 +9,7 @@ const completeSchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const parsedBody = completeSchema.safeParse(await request.json());
+  const parsedBody = completeSchema.safeParse(await request.json().catch(() => null));
 
   if (!parsedBody.success) {
     return NextResponse.json({ error: "Invalid onboarding session." }, { status: 400 });

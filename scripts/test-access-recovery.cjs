@@ -7,6 +7,7 @@ let states = [];
 let cursor = 0;
 let signIn;
 let signUp;
+let signUpOptions;
 let destinations = [];
 const hooks = {
   ...React,
@@ -22,7 +23,7 @@ const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
   if (request === "react") return hooks;
   if (request === "next/navigation") return { useRouter: () => ({ push: (url) => destinations.push(url) }) };
-  if (request === "@/lib/supabase/client") return { createClient: () => ({ auth: { signInWithPassword: () => signIn(), signUp: () => signUp() } }) };
+  if (request === "@/lib/supabase/client") return { createClient: () => ({ auth: { signInWithPassword: () => signIn(), signUp: (options) => signUp(options) } }) };
   return originalLoad.call(this, request, parent, isMain);
 };
 const Login = require("../src/app/login/page.tsx").default;
@@ -116,7 +117,7 @@ async function main() {
       reset();
       globalThis.window.sessionStorage = storage();
       globalThis.window.localStorage = storage();
-      signUp = async () => ({ data: { user: { id: "user" } }, error: null });
+      signUp = async (options) => { signUpOptions = options; return { data: { user: { id: "user" } }, error: null }; };
       globalThis.fetch = async () => {
         if (binding === "offline") throw new Error("offline");
         return Response.json({}, { status: binding === "rejected" ? 500 : 200 });
@@ -127,10 +128,11 @@ async function main() {
       view = render(Register);
       assert.match(text(view), /confirma tu correo/i);
       assert.equal(text(view).includes("No hemos podido confirmar la vinculación"), binding !== "success");
+      if (binding === "success") assert.match(signUpOptions.options.emailRedirectTo, /onboarding_token=/);
     }
 
     reset();
-    states = [20, { training_place: "Casa", motivation: "Salud" }, "a".repeat(64), false, false, false, null, false, false];
+    states = [21, { training_place: "Casa", motivation: "Salud" }, "a".repeat(64), false, false, false, null, false, false];
     let requests = [];
     globalThis.fetch = async (url) => {
       requests.push(url);
@@ -151,7 +153,7 @@ async function main() {
     assert.deepEqual(destinations, ["/workout/builder"]);
 
     reset();
-    states = [20, { training_place: "Casa", motivation: "Salud" }, "a".repeat(64), false, false, false, null, false, false];
+    states = [21, { training_place: "Casa", motivation: "Salud" }, "a".repeat(64), false, false, false, null, false, false];
     requests = [];
     let firstComplete = true;
     globalThis.fetch = async (url) => {

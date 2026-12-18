@@ -47,7 +47,7 @@ export default function LoginPage() {
         setIsSubmitting(false);
         const invalidSession = conversionResult.error === "Onboarding session is invalid or expired.";
         if (invalidSession) window.sessionStorage.removeItem("momentum_conversion_retry");
-        setNeedsProfileRecovery(invalidSession);
+        setNeedsProfileRecovery(true);
         setCanRetryConversion(!invalidSession);
         setStatus(invalidSession
           ? "Tu cuestionario no está disponible o ha caducado. Puedes completarlo de nuevo."
@@ -70,6 +70,7 @@ export default function LoginPage() {
     } catch (error) {
       console.error("Unable to complete login", error);
       setIsSubmitting(false);
+      setNeedsProfileRecovery(true);
       setCanRetryConversion(true);
       setStatus("Has iniciado sesión, pero no hemos podido confirmar que tu perfil esté completo. Comprueba tu conexión y vuelve a intentarlo.");
     }
@@ -129,7 +130,7 @@ export default function LoginPage() {
         <AccessPasswordField value={password} onChange={setPassword} />
         {status && <p role="status" className="rounded-xl border border-[#d6e8e3] bg-[#f1f8f6] px-4 py-3 text-sm leading-6 text-[#315d5a]">{status}</p>}
         {canRetryConversion && <button type="button" disabled={isSubmitting} onClick={() => void completeLogin()} className={`inline-flex text-sm ${accessTextLink}`}>Reintentar guardar mi perfil</button>}
-        {needsProfileRecovery && <Link href="/onboarding" className={`inline-flex text-sm ${accessTextLink}`}>Repetir onboarding para completar mi perfil</Link>}
+        {needsProfileRecovery && <Link href="/onboarding?restart=1" className={`inline-flex text-sm ${accessTextLink}`}>Repetir onboarding para completar mi perfil</Link>}
         <button type="submit" disabled={isSubmitting} className={accessPrimary}>{isSubmitting ? <LoaderCircle size={17} className="animate-spin" /> : <>Iniciar sesión <ArrowRight size={17} aria-hidden="true" /></>}</button>
       </form>
       <div className="mt-5 space-y-4 text-center text-sm text-[#647b82]"><Link href="/forgot-password" className={accessTextLink}>He olvidado mi contraseña</Link><p>¿Aún no tienes cuenta? <Link href="/register" className={accessTextLink}>Crear cuenta</Link></p></div>

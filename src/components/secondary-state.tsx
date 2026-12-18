@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 export const secondaryStates = {
   session: { label: "Tu espacio personal", title: "Necesitas iniciar sesión", description: "Accede a tu cuenta para continuar con tu plan y consultar tu progreso.", action: "Ir al acceso", href: "/login", icon: LockKeyhole },
   profile: { label: "Tu planificación", title: "Completa primero tu perfil inicial", description: "Necesitamos tu perfil para revisar tu plan. Puedes volver al panel para continuar.", action: "Volver al panel", href: "/dashboard", icon: ClipboardList },
+  profileRecovery: { label: "Completa tu cuenta", title: "Tu cuestionario todavía no se ha guardado", description: "No se ha podido terminar de preparar tu perfil. Repite el cuestionario; conservaremos tu cuenta y volveremos a intentarlo.", action: "Repetir cuestionario", href: "/onboarding?restart=1", icon: ClipboardList },
   workout: { label: "Tu entrenamiento", title: "Este entrenamiento no tiene ejercicios", description: "Revisa tu rutina antes de comenzar.", action: "Volver al dashboard", href: "/dashboard", icon: Dumbbell },
 } as const;
 

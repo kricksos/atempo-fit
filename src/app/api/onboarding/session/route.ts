@@ -1,35 +1,45 @@
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function POST() {
-  const cookieStore = await cookies();
-  const existingToken = cookieStore.get("momentum_onboarding_token")?.value;
+const sessionSchema = z.object({ restart: z.boolean().optional() });
 
-  if (existingToken) {
-    const existingTokenHash = createHash("sha256").update(existingToken).digest("hex");
-    const supabase = createAdminClient();
-    const { data: existingSession } = await supabase
-      .from("onboarding_sessions")
-      .select("id, status, expires_at")
-      .eq("session_token_hash", existingTokenHash)
-      .in("status", ["active", "completed"])
-      .maybeSingle();
-
-    if (existingSession && new Date(existingSession.expires_at) > new Date()) {
-      return NextResponse.json({ sessionId: existingSession.id, sessionToken: existingToken, expiresAt: existingSession.expires_at }, { status: 200 });
-    }
-  }
-
-  const sessionToken = randomBytes(32).toString("hex");
-  const sessionTokenHash = createHash("sha256")
-    .update(sessionToken)
-    .digest("hex");
+export async function POST(request: Request) {
+  const parsed = sessionSchema.safeParse(await request.json().catch(() => ({})));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid session request." }, { status: 400 });
 
   try {
+    const cookieStore = await cookies();
+    const existingToken = cookieStore.get("momentum_onboarding_token")?.value;
     const supabase = createAdminClient();
+    if (existingToken && !parsed.data.restart) {
+      const existingTokenHash = createHash("sha256").update(existingToken).digest("hex");
+      const { data: existingSession, error: existingSessionError } = await supabase
+        .from("onboarding_sessions")
+        .select("id, status, expires_at")
+        .eq("session_token_hash", existingTokenHash)
+        .eq("status", "active")
+        .maybeSingle();
+
+      if (existingSessionError) {
+        console.error("Unable to read existing onboarding session", {
+          code: existingSessionError.code,
+          message: existingSessionError.message,
+        });
+        return NextResponse.json({ error: "Unable to check onboarding session." }, { status: 503 });
+      }
+      if (existingSession && new Date(existingSession.expires_at) > new Date()) {
+        return NextResponse.json({ sessionId: existingSession.id, sessionToken: existingToken, expiresAt: existingSession.expires_at }, { status: 200 });
+      }
+    }
+
+    const sessionToken = randomBytes(32).toString("hex");
+    const sessionTokenHash = createHash("sha256")
+      .update(sessionToken)
+      .digest("hex");
     const { data, error } = await supabase
       .from("onboarding_sessions")
       .insert({ session_token_hash: sessionTokenHash })
@@ -65,10 +75,8 @@ export async function POST() {
       path: "/",
     });
     return response;
-  } catch {
-    return NextResponse.json(
-      { error: "Supabase server credentials are not configured." },
-      { status: 503 },
-    );
+  } catch (error) {
+    console.error("Unable to initialize onboarding session", error);
+    return NextResponse.json({ error: "Unable to initialize onboarding session." }, { status: 503 });
   }
 }

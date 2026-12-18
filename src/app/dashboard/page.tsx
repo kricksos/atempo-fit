@@ -147,6 +147,7 @@ export default async function DashboardPage() {
   if (activePlanError) throw activePlanError;
   if (nutritionError) throw nutritionError;
   if (checkinsError) throw checkinsError;
+  if (!profile) return <SecondaryState kind="profileRecovery" />;
   const premiumAccess = profileHasPremium(profile, now.getTime(), premiumGift);
   const checkins = (checkinRows ?? []) as ProgressCheckinSummary[];
   const latestCheckin = checkins[0] ?? null;

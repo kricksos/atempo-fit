@@ -65,8 +65,15 @@ export async function PATCH(request: Request, context: RouteContext) {
       profileUpdate.subscription_status = parsed.data.subscriptionStatus;
     }
 
-    const { error: profileError } = await db.from("profiles").update(profileUpdate).eq("user_id", userId);
+    const { data: updatedProfile, error: profileError } = await db.from("profiles")
+      .update(profileUpdate)
+      .eq("user_id", userId)
+      .select("user_id")
+      .maybeSingle();
     if (profileError) throw profileError;
+    if (!updatedProfile) {
+      return NextResponse.json({ error: "El usuario no tiene un perfil. Debe completar el onboarding antes de asignarle una suscripción." }, { status: 404 });
+    }
 
     const { error: auditError } = await db.from("audit_events").insert({
       user_id: userId,

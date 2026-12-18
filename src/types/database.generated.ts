@@ -1776,6 +1776,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      convert_onboarding_session: {
+        Args: { p_consent_language: string; p_consent_version: string; p_profile: Json; p_session_id: string; p_user_id: string }
+        Returns: string
+      }
       publish_adjusted_workout: {
         Args: { p_user_id: string; p_plan_id: string; p_expected_version_id: string; p_run_id: string; p_profile: Json; p_days: Json }
         Returns: string

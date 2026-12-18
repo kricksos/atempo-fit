@@ -94,11 +94,22 @@ export default function OnboardingPage() {
   const category = startingQuestions.has(question.key) ? "Tu punto de partida" : trainingQuestions.has(question.key) ? "Tu entrenamiento" : "Tu día a día";
 
   useEffect(() => {
-    const storedToken = window.sessionStorage.getItem("momentum_onboarding_token");
+    const shouldRestart = new URLSearchParams(window.location.search).get("restart") === "1";
+    if (shouldRestart) {
+      window.sessionStorage.removeItem("momentum_onboarding_token");
+      window.localStorage.removeItem("momentum_onboarding_token");
+    }
+    const storedToken = shouldRestart
+      ? null
+      : window.sessionStorage.getItem("momentum_onboarding_token") ?? window.localStorage.getItem("momentum_onboarding_token");
 
     const sessionRequest = storedToken
       ? Promise.resolve({ sessionToken: storedToken })
-      : fetch("/api/onboarding/session", { method: "POST" }).then(async (response) => {
+      : fetch("/api/onboarding/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ restart: shouldRestart }),
+        }).then(async (response) => {
           if (!response.ok) throw new Error("No hemos podido iniciar tu sesión.");
           return response.json();
         });
@@ -193,11 +204,11 @@ export default function OnboardingPage() {
     setIsSaving(true);
     setError(null);
 
-    async function saveAnswer(token: string) {
+    async function saveAnswer(token: string, key = question.key, value = currentAnswer, answerType = question.type) {
       return fetch("/api/onboarding/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sessionToken: token, questionKey: question.key, answerValue: currentAnswer ?? (question.key === "priorities" ? [] : null), answerType: question.type }),
+        body: JSON.stringify({ sessionToken: token, questionKey: key, answerValue: value ?? (key === "priorities" ? [] : null), answerType }),
       });
     }
 
@@ -216,6 +227,12 @@ export default function OnboardingPage() {
         const newSessionResponse = await fetch("/api/onboarding/session", { method: "POST" });
         if (!newSessionResponse.ok) throw new Error("No hemos podido reiniciar tu sesión.");
         const newSession = await newSessionResponse.json() as { sessionToken: string };
+        for (const previousQuestion of visibleQuestions.slice(0, currentIndex)) {
+          const previousAnswer = answers[previousQuestion.key];
+          if (previousAnswer === undefined || previousAnswer === "") continue;
+          const backfillResponse = await saveAnswer(newSession.sessionToken, previousQuestion.key, previousAnswer, previousQuestion.type);
+          if (!backfillResponse.ok) throw new Error("No hemos podido recuperar tus respuestas anteriores. Inténtalo de nuevo.");
+        }
         window.sessionStorage.setItem("momentum_onboarding_token", newSession.sessionToken);
         window.localStorage.setItem("momentum_onboarding_token", newSession.sessionToken);
         setSessionToken(newSession.sessionToken);
