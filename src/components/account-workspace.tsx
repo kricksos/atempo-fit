@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, CreditCard, Dumbbell, ShieldCheck, Sparkles, Target, UserRound } from "lucide-react";
+import { ChevronRight, ClipboardList, CreditCard, Dumbbell, ShieldCheck, Sparkles, Target, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -49,6 +49,7 @@ export function AccountWorkspace({ profile, subscription, analytics, healthData,
   return <main className="min-h-screen bg-[#f4f6f8] px-4 py-4 text-[#172f3b] sm:px-7 sm:py-7"><div className="mx-auto max-w-6xl">
     <AppHeader email={profile.email} name={name || "Mi cuenta"} />
     <div className="mt-5 flex flex-wrap items-center gap-2"><NavigationLink href="/dashboard" kind="dashboard">Volver al dashboard</NavigationLink>{section !== "inicio" && <NavigationButton onClick={() => navigate("inicio")}>Volver a mi cuenta</NavigationButton>}</div>
+    {!profile.hasProfile && <section role="status" className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] border border-[#f1d8ae] bg-[#fff9ee] p-5"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#fff0d6] text-[#98632e]"><ClipboardList size={19} aria-hidden="true" /></span><div><h2 className="font-semibold text-[#704b22]">Completa tu perfil inicial</h2><p className="mt-1 max-w-2xl text-sm leading-6 text-[#805f38]">Tu cuestionario no quedó guardado, así que todavía no podemos preparar tus planes. Puedes repetirlo con esta misma cuenta.</p></div></div><Link href="/onboarding?restart=1" className={`inline-flex min-h-11 items-center gap-2 rounded-full bg-[#173b44] px-4 text-sm font-semibold text-white ${focus}`}>Repetir cuestionario <ChevronRight size={16} aria-hidden="true" /></Link></section>}
     {admin && <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[1.5rem] bg-[#173b44] p-5 text-white"><div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#a6eee0]">Acceso de administrador</p><h2 className="mt-1 text-lg font-semibold">Panel operativo de Atempo Fit</h2><p className="mt-1 text-sm text-[#c5dcd9]">Gestiona usuarios, suscripciones y perfiles.</p></div><Link href="/admin" className={`inline-flex min-h-11 items-center rounded-full bg-[#a6eee0] px-4 text-sm font-semibold text-[#173b44] ${focus}`}>Abrir panel admin</Link></section>}
     <div hidden={section !== "inicio"} className="mt-6">
       <Heading title="Mi cuenta" description="Todo lo que necesitas para gestionar tu perfil, en un solo lugar." />
