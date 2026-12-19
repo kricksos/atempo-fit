@@ -98,7 +98,8 @@ export default function RegisterPage() {
         <h2 className="text-2xl font-semibold tracking-tight">Crear cuenta gratuita</h2>
         <p className="mt-2 text-sm leading-6 text-[#71858c]">Elige cómo quieres continuar.</p>
         <GoogleSignInButton flow="signup" acceptedTerms={acceptedTerms} onStatusChange={setStatus} />
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <h3 className="text-base font-semibold text-[#173b44]">Crear cuenta con email y contraseña</h3>
           <label className="block text-sm font-semibold">Nombre<input required autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Tu nombre" className={accessField} /></label>
           <label className="block text-sm font-semibold">Email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@email.com" className={accessField} /></label>
           <AccessPasswordField value={password} onChange={setPassword} newPassword minLength={8} />

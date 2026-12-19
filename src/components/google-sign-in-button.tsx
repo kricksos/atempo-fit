@@ -57,11 +57,11 @@ export function GoogleSignInButton({ flow, acceptedTerms = true, onStatusChange 
         className={`inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-full border border-[#dce6e8] bg-white px-5 text-sm font-semibold text-[#173b44] hover:bg-[#f7faf9] disabled:opacity-60 ${accessFocus}`}
       >
         {isSubmitting ? <LoaderCircle size={18} className="animate-spin" /> : <GoogleMark />}
-        {isSubmitting ? "Conectando con Google..." : "Continuar con Google"}
+        {isSubmitting ? "Conectando con Google..." : flow === "login" ? "Iniciar sesión con Google" : "Crear cuenta con Google"}
       </button>
       <div className="mt-5 flex items-center gap-3 text-xs text-[#71858c]">
         <span className="h-px flex-1 bg-[#e4eceb]" />
-        <span>o con tu email</span>
+        <span>o continúa con email y contraseña</span>
         <span className="h-px flex-1 bg-[#e4eceb]" />
       </div>
     </div>

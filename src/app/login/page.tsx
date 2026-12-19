@@ -25,7 +25,9 @@ export default function LoginPage() {
     setCanRetryConversion(false);
 
     try {
-      const queryToken = new URLSearchParams(window.location.search).get("onboarding_token");
+      const params = new URLSearchParams(window.location.search);
+      const loginMethod = params.get("oauth") === "1" ? "Google" : "email y contraseña";
+      const queryToken = params.get("onboarding_token");
       const sessionToken = queryToken ?? window.sessionStorage.getItem("momentum_onboarding_token") ?? window.localStorage.getItem("momentum_onboarding_token");
       const resumeConversion = window.sessionStorage.getItem("momentum_conversion_retry") === "1";
       window.sessionStorage.setItem("momentum_conversion_retry", "1");
@@ -36,7 +38,7 @@ export default function LoginPage() {
       });
       const conversionResult = (await conversionResponse.json()) as { converted?: boolean; planningMode?: "auto" | "manual"; error?: string };
 
-      if (conversionResponse.status === 409 && conversionResult.error === "Onboarding session is invalid or expired." && new URLSearchParams(window.location.search).get("oauth") === "1") {
+      if (conversionResponse.status === 409 && conversionResult.error === "Onboarding session is invalid or expired." && params.get("oauth") === "1") {
         window.sessionStorage.removeItem("momentum_conversion_retry");
         setIsSubmitting(false);
         router.push("/onboarding");
@@ -50,8 +52,8 @@ export default function LoginPage() {
         setNeedsProfileRecovery(true);
         setCanRetryConversion(!invalidSession);
         setStatus(invalidSession
-          ? "Tu cuestionario no está disponible o ha caducado. Puedes completarlo de nuevo."
-          : "Has iniciado sesión, pero no hemos podido terminar de guardar tu perfil. Comprueba tu conexión y vuelve a intentarlo.");
+          ? `Has iniciado sesión con ${loginMethod}, pero el cuestionario no está disponible o ha caducado. Puedes completarlo de nuevo.`
+          : `Has iniciado sesión con ${loginMethod}, pero no hemos podido terminar de guardar tu perfil. Comprueba tu conexión y vuelve a intentarlo.`);
         return;
       }
 
@@ -72,7 +74,8 @@ export default function LoginPage() {
       setIsSubmitting(false);
       setNeedsProfileRecovery(true);
       setCanRetryConversion(true);
-      setStatus("Has iniciado sesión, pero no hemos podido confirmar que tu perfil esté completo. Comprueba tu conexión y vuelve a intentarlo.");
+      const loginMethod = new URLSearchParams(window.location.search).get("oauth") === "1" ? "Google" : "email y contraseña";
+      setStatus(`Has iniciado sesión con ${loginMethod}, pero no hemos podido confirmar que tu perfil esté completo. Comprueba tu conexión y vuelve a intentarlo.`);
     }
   }, [router]);
 
@@ -125,12 +128,16 @@ export default function LoginPage() {
       <h2 className="text-2xl font-semibold tracking-tight">Iniciar sesión</h2>
       <p className="mt-2 text-sm leading-6 text-[#71858c]">Elige cómo quieres continuar.</p>
       <GoogleSignInButton flow="login" onStatusChange={setStatus} />
-      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <h3 className="text-base font-semibold text-[#173b44]">Acceso con email y contraseña</h3>
         <label className="block text-sm font-semibold">Email<input required type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@email.com" className={accessField} /></label>
         <AccessPasswordField value={password} onChange={setPassword} />
         {status && <p role="status" className="rounded-xl border border-[#d6e8e3] bg-[#f1f8f6] px-4 py-3 text-sm leading-6 text-[#315d5a]">{status}</p>}
-        {canRetryConversion && <button type="button" disabled={isSubmitting} onClick={() => void completeLogin()} className={`inline-flex text-sm ${accessTextLink}`}>Reintentar guardar mi perfil</button>}
-        {needsProfileRecovery && <Link href="/onboarding?restart=1" className={`inline-flex text-sm ${accessTextLink}`}>Repetir onboarding para completar mi perfil</Link>}
+        {(canRetryConversion || needsProfileRecovery) && <div className="grid gap-3 rounded-xl border border-[#e1e9eb] bg-[#f8fafb] p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#71858c]">Recuperar tu perfil</p>
+          {canRetryConversion && <button type="button" disabled={isSubmitting} onClick={() => void completeLogin()} className={`w-fit text-left text-sm ${accessTextLink}`}>Reintentar guardar mi perfil</button>}
+          {needsProfileRecovery && <Link href="/onboarding?restart=1" className={`w-fit text-left text-sm ${accessTextLink}`}>Repetir cuestionario para completar mi perfil</Link>}
+        </div>}
         <button type="submit" disabled={isSubmitting} className={accessPrimary}>{isSubmitting ? <LoaderCircle size={17} className="animate-spin" /> : <>Iniciar sesión <ArrowRight size={17} aria-hidden="true" /></>}</button>
       </form>
       <div className="mt-5 space-y-4 text-center text-sm text-[#647b82]"><Link href="/forgot-password" className={accessTextLink}>He olvidado mi contraseña</Link><p>¿Aún no tienes cuenta? <Link href="/register" className={accessTextLink}>Crear cuenta</Link></p></div>
