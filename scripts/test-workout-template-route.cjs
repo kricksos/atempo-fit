@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const { workoutTemplates, reviewWorkoutTemplate } = require("../src/lib/workout-templates.ts");
 const { workoutTemplateToken } = require("../src/lib/workout-template-token.ts");
-const { continuityOptions, techniqueOptions } = require("../src/lib/training-experience.ts");
+const { continuityOptions } = require("../src/lib/training-experience.ts");
 
 const template = workoutTemplates[0];
 const names = [...new Set(template.days.flatMap((day) => day.exercises.map((exercise) => exercise.name)))];
@@ -120,7 +120,7 @@ async function main() {
   assert.deepEqual(advancedReview().issues, []);
   assert.ok(advancedReview().warnings.some((warning) => warning.includes("Faltan datos")));
   const oldAdvancedToken = workoutTemplateToken(advancedReview());
-  profile = { ...profile, experience: "Más de 5 años", training_continuity: continuityOptions[1], training_technique: techniqueOptions[0] };
+  profile = { ...profile, experience: "Más de 5 años", training_continuity: continuityOptions[1], training_technique: "dato legado" };
   assert.ok(advancedReview().warnings.some((warning) => warning.includes("puede no encajar")));
   assert.equal((await submit({ templateId: advanced.id, action: "activate", confirmActivation: true, reviewToken: oldAdvancedToken })).status, 409);
   assert.equal(writes.length, 0);

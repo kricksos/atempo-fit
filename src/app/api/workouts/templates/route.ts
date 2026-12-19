@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   const db = createAdminClient();
   try {
     const [profileResult, catalogs] = await Promise.all([
-      db.from("profiles").select("experience, training_continuity, training_technique, training_place, training_equipment, restrictions, days_per_week, session_duration_minutes").eq("user_id", auth.user.id).maybeSingle(),
+      db.from("profiles").select("experience, training_continuity, training_place, training_equipment, restrictions, days_per_week, session_duration_minutes").eq("user_id", auth.user.id).maybeSingle(),
       getWorkoutTemplateCatalogs(),
     ]);
     if (profileResult.error) throw profileResult.error;

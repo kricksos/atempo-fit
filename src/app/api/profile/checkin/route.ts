@@ -15,14 +15,13 @@ import { gymEquipmentPreset, isExerciseEquipment } from "@/lib/exercise-equipmen
 import { normalizeTrainingPlace } from "@/lib/training-place";
 import { fiveDayDistributions, fourDayDistributions, isFiveDayDistribution, isFourDayDistribution, isSixDayDistribution, isWorkoutDistribution, sixDayDistributions, workoutDistributions } from "@/lib/workout-distribution";
 import { getPlanningExerciseCatalog } from "@/lib/exercise-catalog";
-import { continuityOptions, experienceOptions, techniqueOptions } from "@/lib/training-experience";
+import { continuityOptions, experienceOptions, sameTrainingExperienceGroup } from "@/lib/training-experience";
 import { requirePremiumApi } from "@/lib/premium-access-server";
 
 const checkinSchema = z.object({
   goal: z.string().min(1),
   experience: z.enum(experienceOptions).optional(),
   trainingContinuity: z.enum(continuityOptions).nullable().optional(),
-  trainingTechnique: z.enum(techniqueOptions).nullable().optional(),
   daysPerWeek: z.number().int().min(2).max(6),
   workoutDistribution: z.enum(workoutDistributions).optional(),
   workoutDistributionFour: z.enum(fourDayDistributions).optional(),
@@ -111,10 +110,8 @@ export async function POST(request: Request) {
     const daysChanged = updateWorkout && (profile.days_per_week ?? 3) !== parsed.data.daysPerWeek;
     const nextExperience = updateWorkout ? parsed.data.experience ?? profile.experience : profile.experience;
     const nextContinuity = updateWorkout && parsed.data.trainingContinuity !== undefined ? parsed.data.trainingContinuity : profile.training_continuity;
-    const nextTechnique = updateWorkout && parsed.data.trainingTechnique !== undefined ? parsed.data.trainingTechnique : profile.training_technique;
-    const experienceChanged = updateWorkout && nextExperience !== profile.experience;
+    const experienceChanged = updateWorkout && !sameTrainingExperienceGroup(nextExperience, profile.experience);
     const continuityChanged = updateWorkout && nextContinuity !== profile.training_continuity;
-    const techniqueChanged = updateWorkout && nextTechnique !== profile.training_technique;
     const durationChanged = updateWorkout && (profile.session_duration_minutes ?? 60) !== parsed.data.sessionDuration;
     const currentPlace = normalizeTrainingPlace(profile.training_place ?? "Gimnasio");
     if (!currentPlace) return NextResponse.json({ error: "El lugar de entrenamiento guardado no es válido." }, { status: 400 });
@@ -129,13 +126,12 @@ export async function POST(request: Request) {
     const equipmentChanged = nextEquipment !== null && (currentEquipment === null || !sameSet(currentEquipment, nextEquipment));
     const restrictionsChanged = !sameSet(currentRestrictions, nextRestrictions);
     const foodRestrictionsChanged = !sameSet(currentFoodRestrictions, nextFoodRestrictions);
-    const structuralChange = goalChanged || experienceChanged || continuityChanged || techniqueChanged || daysChanged || distributionChanged || distributionFourChanged || distributionFiveChanged || distributionSixChanged || durationChanged || placeChanged || equipmentChanged || restrictionsChanged || foodRestrictionsChanged || prioritiesChanged ||
+    const structuralChange = goalChanged || experienceChanged || continuityChanged || daysChanged || distributionChanged || distributionFourChanged || distributionFiveChanged || distributionSixChanged || durationChanged || placeChanged || equipmentChanged || restrictionsChanged || foodRestrictionsChanged || prioritiesChanged ||
       (updateNutrition && profile.nutrition_plan_review_needed) || (updateWorkout && profile.workout_plan_review_needed);
     const changed = [
       goalChanged ? "objetivo" : null,
       experienceChanged ? "experiencia de entrenamiento" : null,
       continuityChanged ? "continuidad del entrenamiento" : null,
-      techniqueChanged ? "autoevaluación técnica" : null,
       daysChanged ? "días de entrenamiento" : null,
       distributionChanged || distributionFourChanged || distributionFiveChanged || distributionSixChanged ? "distribución de entrenamiento" : null,
       durationChanged ? "duración de la sesión" : null,
@@ -159,7 +155,6 @@ export async function POST(request: Request) {
       primary_goal: parsed.data.goal,
       experience: nextExperience,
       training_continuity: nextContinuity,
-      training_technique: nextTechnique,
       days_per_week: updateWorkout ? parsed.data.daysPerWeek : profile.days_per_week,
       workout_distribution: nextDistribution,
       workout_distribution_four: nextDistributionFour,
@@ -177,7 +172,6 @@ export async function POST(request: Request) {
         primary_goal: updatedProfile.primary_goal,
         experience: updatedProfile.experience,
         training_continuity: updatedProfile.training_continuity,
-        training_technique: updatedProfile.training_technique,
         days_per_week: updatedProfile.days_per_week,
         workout_distribution: updatedProfile.workout_distribution,
         workout_distribution_four: updatedProfile.workout_distribution_four,

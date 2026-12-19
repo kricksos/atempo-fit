@@ -17,7 +17,7 @@ export default async function WorkoutBuilderPage({ searchParams }: { searchParam
   const planSelection = "id, name, source, updated_at, is_favorite, workout_plan_versions(id, active, workout_days(id, name, order_number, workout_exercises(exercise_id, order_number, sets, rest_seconds)))";
   const [catalogs, profileResult, activeResult, archivedResult, draftsResult, favoriteExercises, favoriteTemplates] = await Promise.all([
     getWorkoutTemplateCatalogs(),
-    db.from("profiles").select("experience, training_continuity, training_technique, training_place, training_equipment, restrictions, days_per_week, session_duration_minutes").eq("user_id", auth.user.id).maybeSingle(),
+    db.from("profiles").select("experience, training_continuity, training_place, training_equipment, restrictions, days_per_week, session_duration_minutes").eq("user_id", auth.user.id).maybeSingle(),
     db.from("workout_plans").select(planSelection).eq("user_id", auth.user.id).eq("active", true).eq("workout_plan_versions.active", true).maybeSingle(),
     db.from("workout_plans").select(planSelection).eq("user_id", auth.user.id).eq("active", false).is("hidden_at", null).in("source", ["manual", "copied"]).eq("workout_plan_versions.active", true).order("updated_at", { ascending: false }),
     db.from("manual_workout_drafts").select("id, name, updated_at, is_favorite, manual_workout_draft_days(id, name, order_number, manual_workout_draft_exercises(exercise_id, order_number, sets, rest_seconds)), nonempty_days:manual_workout_draft_days!inner(id, manual_workout_draft_exercises!inner(id))").eq("user_id", auth.user.id).is("published_at", null).order("updated_at", { ascending: false }),

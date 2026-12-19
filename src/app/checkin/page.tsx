@@ -32,7 +32,7 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
   if (!premiumAccess && (checkinMode === "nutrition" || checkinMode === "general")) redirect("/dashboard?tab=nutrition");
 
   const db = createAdminClient();
-  const { data: profile, error: profileError } = await db.from("profiles").select("name, primary_goal, experience, training_continuity, training_technique, days_per_week, workout_distribution, workout_distribution_four, workout_distribution_five, workout_distribution_six, session_duration_minutes, training_place, training_equipment, restrictions, food_restrictions, priorities").eq("user_id", auth.user.id).maybeSingle();
+  const { data: profile, error: profileError } = await db.from("profiles").select("name, primary_goal, experience, training_continuity, days_per_week, workout_distribution, workout_distribution_four, workout_distribution_five, workout_distribution_six, session_duration_minutes, training_place, training_equipment, restrictions, food_restrictions, priorities").eq("user_id", auth.user.id).maybeSingle();
   if (profileError) throw profileError;
 
   if (!profile) return <SecondaryState kind="profile" />;
@@ -84,7 +84,6 @@ export default async function CheckinPage({ searchParams }: CheckinPageProps) {
       initialGoal={profile.primary_goal}
       initialExperience={profile.experience}
       initialContinuity={profile.training_continuity}
-      initialTechnique={profile.training_technique}
       initialDaysPerWeek={profile.days_per_week ?? 3}
       initialWorkoutDistribution={profile.workout_distribution ?? "full_body"}
       initialWorkoutDistributionFour={profile.workout_distribution_four ?? "automatic"}

@@ -11,7 +11,7 @@ import { priorityOptions, priorityTagsFromLabels } from "@/lib/priorities";
 import { fiveDayDistributions, fourDayDistributions, sixDayDistributions, workoutDistributions } from "@/lib/workout-distribution";
 import { equipmentForOnboarding } from "@/lib/exercise-equipment";
 import { normalizeTrainingPlace } from "@/lib/training-place";
-import { continuityOptions, techniqueOptions, undisclosedTrainingAnswer } from "@/lib/training-experience";
+import { continuityOptions, trainingProfileForReadinessChoice, undisclosedTrainingAnswer } from "@/lib/training-experience";
 
 const convertSchema = z.object({
   sessionToken: z.string().min(32).optional(),
@@ -33,14 +33,6 @@ function textValue(value: unknown) {
 
 function numericValue(value: unknown) {
   return typeof value === "number" ? value : Number(value);
-}
-
-function sleepAverage(value: unknown) {
-  const match = textValue(value).match(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)/);
-  if (match) return (Number(match[1]) + Number(match[2])) / 2;
-  if (textValue(value).includes("Menos")) return 4;
-  if (textValue(value).includes("Más")) return 9;
-  return numericValue(value);
 }
 
 function normalizeSex(value: unknown) {
@@ -139,11 +131,11 @@ export async function POST(request: Request) {
     }
 
     const values = answerMap(answers);
-    const trainingContinuity = values.get("training_continuity");
-    const trainingTechnique = values.get("training_technique");
+    const trainingReadiness = trainingProfileForReadinessChoice(values.get("training_readiness"), values.get("experience"));
+    const trainingContinuity = trainingReadiness?.trainingContinuity ?? values.get("training_continuity");
+    const experience = trainingReadiness?.experience ?? values.get("experience");
     const continuity = z.enum([...continuityOptions, undisclosedTrainingAnswer]).optional().safeParse(trainingContinuity);
-    const technique = z.enum([...techniqueOptions, undisclosedTrainingAnswer]).optional().safeParse(trainingTechnique);
-    if (!continuity.success || !technique.success) return NextResponse.json({ error: "Revisa tu continuidad y experiencia técnica." }, { status: 400 });
+    if (!continuity.success) return NextResponse.json({ error: "Revisa tu continuidad de entrenamiento." }, { status: 400 });
     const priorities = z.union([z.tuple([z.literal("Ninguna")]), z.array(z.enum([...priorityOptions, "Brazos"])).max(2)]).optional().safeParse(values.get("priorities"));
     if (!priorities.success) return NextResponse.json({ error: "Selecciona como máximo dos prioridades válidas." }, { status: 400 });
     const distribution = z.enum(workoutDistributions).optional().safeParse(values.get("workout_distribution"));
@@ -165,7 +157,6 @@ export async function POST(request: Request) {
     const profile = {
       user_id: authData.user.id,
       name: textValue(authData.user.user_metadata?.name) || "Usuario Atempo Fit",
-      motivation: textValue(values.get("motivation")) || null,
       sex: normalizeSex(values.get("sex")),
       age: numericValue(values.get("age")),
       height_cm: numericValue(values.get("height")),
@@ -173,11 +164,10 @@ export async function POST(request: Request) {
       target_weight_kg: values.get("target_weight") ? numericValue(values.get("target_weight")) : null,
       primary_goal: textValue(values.get("goal")),
       diet_preference: textValue(values.get("diet")) || "Omnívoro",
-      experience: textValue(values.get("experience")),
+      experience: textValue(experience),
       training_continuity: continuity.data === undisclosedTrainingAnswer ? null : continuity.data ?? null,
-      training_technique: technique.data === undisclosedTrainingAnswer ? null : technique.data ?? null,
       daily_activity: textValue(values.get("daily_activity")),
-      sleep_hours: sleepAverage(values.get("sleep")),
+      sleep_hours: 8, // Legacy NOT NULL field retained for schema compatibility only.
       sleep_quality: "not_provided",
       stress_level: "not_provided",
       days_per_week: firstNumber(values.get("days_per_week"), 3),
@@ -212,9 +202,6 @@ export async function POST(request: Request) {
       profile.current_weight_kg < 20 ||
       profile.current_weight_kg > 400 ||
       (profile.target_weight_kg !== null && (!Number.isFinite(profile.target_weight_kg) || profile.target_weight_kg < 20 || profile.target_weight_kg > 400)) ||
-      !Number.isFinite(profile.sleep_hours) ||
-      profile.sleep_hours < 0 ||
-      profile.sleep_hours > 24 ||
       profile.days_per_week < 2 ||
       profile.days_per_week > 6 ||
       profile.session_duration_minutes < 30 ||

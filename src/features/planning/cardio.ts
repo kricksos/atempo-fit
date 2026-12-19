@@ -18,7 +18,7 @@ export type CardioPreference = {
 
 export function cardioRecommendations(goal: string, experience: string, trainingPlace: string | null): CardioRecommendation[] {
   const normalizedGoal = goal.toLowerCase();
-  const beginner = experience.includes("Nunca") || experience.includes("Menos");
+  const beginner = trainingExperienceGroup(experience) === "beginner";
   const gym = normalizeTrainingPlace(trainingPlace) === "Gimnasio";
   const baseModalities = gym
     ? ["Cinta", "Caminar al aire libre", "Elíptica", "Bicicleta"]
@@ -86,4 +86,5 @@ export function resolveCardioByWorkoutDay(recommendations: CardioRecommendation[
     return moved ? null : { ...suggestion, key };
   });
 }
+import { trainingExperienceGroup } from "@/lib/training-experience";
 import { normalizeTrainingPlace } from "@/lib/training-place";

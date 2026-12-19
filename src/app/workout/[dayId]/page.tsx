@@ -50,8 +50,20 @@ export default async function WorkoutDayPage({ params }: Props) {
   const { data: previousLogs, error: logsError } = previousSession ? await client.from("exercise_logs").select("exercise_id, set_number, weight_kg, repetitions, duration_seconds").eq("workout_session_id", previousSession.id).order("set_number") : { data: [], error: null };
   if (logsError) throw logsError;
   const lastPerformance: PreviousLog[] = (previousLogs ?? []).map((log) => ({ exerciseId: log.exercise_id, setNumber: log.set_number, weightKg: log.weight_kg ?? 0, repetitions: log.repetitions, durationSeconds: log.duration_seconds }));
+  const { data: timedHistory, error: timedHistoryError } = exerciseIds.length ? await client.from("exercise_logs")
+    .select("exercise_id, duration_seconds, workout_sessions!inner(user_id, completed)")
+    .in("exercise_id", exerciseIds)
+    .eq("completed", true)
+    .eq("workout_sessions.user_id", authData.user.id)
+    .eq("workout_sessions.completed", true)
+    .not("duration_seconds", "is", null) : { data: [], error: null };
+  if (timedHistoryError) throw timedHistoryError;
+  const personalBestTimes: Record<string, number> = {};
+  for (const log of timedHistory ?? []) {
+    if (log.duration_seconds !== null) personalBestTimes[log.exercise_id] = Math.max(personalBestTimes[log.exercise_id] ?? 0, log.duration_seconds);
+  }
 
   const workoutTitle = cardio ? `${day.name} · Cardio adicional: ${cardio.modalities[0]} ${cardio.durationMinutes} min (${cardio.intensity.toLowerCase()}; no se registra aquí)` : day.name;
   const hasInjury = Array.isArray(profile?.restrictions) && profile.restrictions.length > 0;
-  return <WorkoutPlayerRebuilt workoutDayId={day.id} workoutName={workoutTitle} exercises={exercises} lastPerformance={lastPerformance} hasInjury={hasInjury} />;
+  return <WorkoutPlayerRebuilt workoutDayId={day.id} workoutName={workoutTitle} exercises={exercises} lastPerformance={lastPerformance} personalBestTimes={personalBestTimes} hasInjury={hasInjury} />;
 }

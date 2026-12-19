@@ -30,7 +30,7 @@ function ExerciseImage({ media, name, mode }: { media: Media; name: string; mode
       <Image src={media[0]} alt="" fill unoptimized aria-hidden="true" className="scale-125 object-cover opacity-50 blur-2xl" />
       <div className="absolute inset-0 flex items-center justify-center"><Image src={media[0]} alt={`${name}, posición inicial`} width={1536} height={1152} unoptimized className="h-auto max-h-full w-auto max-w-full object-contain" style={{ maskImage: "linear-gradient(to right, transparent, black 4%, black 96%, transparent), linear-gradient(to bottom, transparent, black 4%, black 96%, transparent)", maskComposite: "intersect", WebkitMaskImage: "linear-gradient(to right, transparent, black 4%, black 96%, transparent), linear-gradient(to bottom, transparent, black 4%, black 96%, transparent)", WebkitMaskComposite: "source-in" }} onError={() => setFailed(true)} /></div>
     </> : <p className="px-6 text-center text-sm text-[#d9eae8]">Demostración no disponible para este ejercicio.</p>}
-  </div><p className="bg-[#112f3c] px-4 pt-3 text-[11px] leading-4 text-[#c5d8da]">Ilustración orientativa con IA; no es una guía técnica.</p></div>;
+  </div></div>;
 }
 
 export function SessionPreview({ squatMedia, plankMedia }: { squatMedia: Media; plankMedia: Media }) {

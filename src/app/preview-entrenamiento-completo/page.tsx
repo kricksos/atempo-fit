@@ -10,7 +10,7 @@ export default function WorkoutDemoPage() {
   const exercises = [
     { id: "sentadilla-ejemplo", name: "Sentadilla a banco", sets: 2, repetitions: "8-12", restSeconds: 90 },
     { id: "press-ejemplo", name: "Press banca", sets: 2, repetitions: "8-12", restSeconds: 90 },
-    { id: "plancha-ejemplo", name: "Plancha", sets: 1, repetitions: "30 segundos", restSeconds: 60 },
+    { id: "plancha-ejemplo", name: "Plancha", sets: 3, repetitions: "30 segundos", restSeconds: 60 },
   ].map((exercise) => ({ ...exercise, media: getExerciseMedia(exercise.name), illustration: Boolean(getExerciseIllustration(exercise.name)) }));
 
   return <WorkoutDemo exercises={exercises} />;

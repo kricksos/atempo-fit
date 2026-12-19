@@ -5,13 +5,14 @@ import { loadEnvConfig } from "@next/env";
 
 import { WorkoutTemplateLibrary } from "../src/components/workout-template-library";
 import { EquipmentSelector } from "../src/components/equipment-selector";
+import { WorkoutDistributionSelector } from "../src/components/workout-distribution-selector";
 import { mainMovement } from "../src/features/planning/movement-patterns";
 import { generateInitialPlan } from "../src/features/planning/engine";
 import { estimateStrengthSeconds } from "../src/features/planning/workout-planner";
 import { gymEquipmentPreset, type ExerciseEquipment } from "../src/lib/exercise-equipment";
 import { getWorkoutTemplateCatalogs } from "../src/lib/manual-exercise-catalog-server";
 import { reviewWorkoutTemplate, workoutTemplates } from "../src/lib/workout-templates";
-import { advancedTrainingReadiness, continuityOptions, techniqueOptions } from "../src/lib/training-experience";
+import { advancedTrainingReadiness, continuityOptions } from "../src/lib/training-experience";
 
 async function main() {
   for (const variant of ["default", "questionnaire"] as const) {
@@ -23,6 +24,15 @@ async function main() {
     assert.equal(buttons.find((button) => button[0].includes(">Mancuernas<"))?.[1], "false");
     assert.equal(buttons.find((button) => button[0].includes(">Banco inclinable<"))?.[1], "false");
   }
+  const priorityDistribution = renderToStaticMarkup(React.createElement(WorkoutDistributionSelector, {
+    days: 4, value: "muscle_groups", onChange: () => {}, priorities: ["Pecho", "Glúteos"],
+  }));
+  assert.match(priorityDistribution, /Hombros \+ Pecho \+ Glúteos/);
+  assert.match(priorityDistribution, /Día 4: foco en Hombros, Pecho, Glúteos/);
+  const standardDistribution = renderToStaticMarkup(React.createElement(WorkoutDistributionSelector, {
+    days: 4, value: "muscle_groups", onChange: () => {}, priorities: [],
+  }));
+  assert.match(standardDistribution, /Hombros y brazos/);
   loadEnvConfig(process.cwd());
   const { planning, manual } = await getWorkoutTemplateCatalogs();
   const cards = [...manual.catalog, ...manual.exerciseDetails];
@@ -137,7 +147,7 @@ async function main() {
     const advanced = workoutTemplates.find((item) => item.id === "estudio-arazi-gimnasio-avanzado-4")!;
     const selected = generateInitialPlan({
       sex: "male", age: 30, heightCm: 178, weightKg: 80, goal: "Ganar masa muscular",
-      experience: "Entre 3 y 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0],
+      experience: "Entre 3 y 5 años", trainingContinuity: continuityOptions[0],
       daysPerWeek: 4, sessionMinutes: 60, mealCount: 4, trainingPlace: "Gimnasio", trainingEquipment: gymEquipmentPreset(), restrictions: [],
     }, planning, { allowAdaptation: true });
     assert.notEqual(selected.structure, advanced.name, "La plantilla con dos series no debe seleccionarse automáticamente.");
@@ -218,9 +228,11 @@ async function main() {
   assert.match(advancedMarkup, /Avanzado.*1 rutina/);
   assert.match(advancedMarkup, /Disponible · revisa los avisos/);
   assert.equal(advancedTrainingReadiness({ experience: "Más de 5 años" }), "unknown");
-  assert.equal(advancedTrainingReadiness({ experience: "Más de 5 años", training_continuity: continuityOptions[1], training_technique: techniqueOptions[0] }), "not_ready");
-  assert.equal(advancedTrainingReadiness({ experience: "Nunca he entrenado", training_continuity: continuityOptions[0], training_technique: techniqueOptions[0] }), "not_ready");
-  assert.equal(advancedTrainingReadiness({ experience: "Entre 3 y 5 años", training_continuity: continuityOptions[0], training_technique: techniqueOptions[0] }), "ready");
+  assert.equal(advancedTrainingReadiness({ experience: "Más de 5 años", training_continuity: continuityOptions[1] }), "not_ready");
+  assert.equal(advancedTrainingReadiness({ experience: "Nunca he entrenado", training_continuity: continuityOptions[0] }), "not_ready");
+  assert.equal(advancedTrainingReadiness({ experience: "Entre 3 y 5 años", training_continuity: continuityOptions[0] }), "ready");
+  const legacyTechniqueProfile = { experience: "Entre 3 y 5 años", training_continuity: continuityOptions[0], training_technique: "dato legado" };
+  assert.equal(advancedTrainingReadiness(legacyTechniqueProfile), "ready");
   console.log("Rutinas preparadas: distribución, sustituciones, tiempo, restricciones y presentación correctas.");
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

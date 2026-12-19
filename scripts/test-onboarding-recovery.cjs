@@ -14,7 +14,7 @@ let onboardingCookieToken;
 function reset() {
   const answers = {
     sex: "Mujer", age: 30, height: 170, weight: 75, goal: "Salud",
-    experience: "Principiante", daily_activity: "Moderada", sleep: "7 - 8",
+    experience: "Principiante", daily_activity: "Moderada",
     training_place: "Casa", training_equipment: ["Sin material"],
     workout_planning_mode: "Manual",
   };
@@ -168,6 +168,14 @@ async function main() {
   console.error = () => {};
   try {
     reset();
+    db.onboarding_answers.push({ onboarding_session_id: "session", question_key: "training_readiness", answer_value: "regular_multiple_years" });
+    db.onboarding_answers.push({ onboarding_session_id: "session", question_key: "training_technique", answer_value: "dato legado" });
+    assert.equal((await call()).status, 200);
+    assert.equal(db.profiles[0].experience, "Entre 3 y 5 años");
+    assert.equal(db.profiles[0].training_continuity, "Entreno fuerza de forma regular actualmente");
+    assert.equal("training_technique" in db.profiles[0], false);
+    assert.equal("motivation" in db.profiles[0], false);
+    reset();
     db.onboarding_answers.find((answer) => answer.question_key === "workout_planning_mode").answer_value = "Automática";
     db.onboarding_answers.push({ onboarding_session_id: "session", question_key: "days_per_week", answer_value: "3 días" });
     db.onboarding_answers.push({ onboarding_session_id: "session", question_key: "workout_distribution", answer_value: "torso_leg_torso" });
@@ -223,12 +231,12 @@ async function main() {
     reset();
     fault = { key: "onboarding_sessions:read", after: false };
     assert.equal((await saveAnswerRequest(token)).status, 503);
-    assert.equal(db.onboarding_answers.length, 11);
+    assert.equal(db.onboarding_answers.length, 10);
     reset();
     assert.equal((await saveAnswerRequest("z".repeat(64))).status, 401);
     db.onboarding_sessions[0].status = "active";
     assert.equal((await saveAnswerRequest(token)).status, 200);
-    assert.equal(db.onboarding_answers.length, 12);
+    assert.equal(db.onboarding_answers.length, 11);
     reset();
     db.onboarding_answers.find((answer) => answer.question_key === "age").answer_value = 17;
     assert.equal((await call()).status, 400);

@@ -5,6 +5,7 @@ import { isFiveDayDistribution, isFourDayDistribution, isSixDayDistribution, isW
 import type { PlanningCatalogExercise } from "@/lib/exercise-catalog";
 import { isPlanningExerciseCompatible, PlanningAvailabilityError } from "./workout-compatibility";
 import { planCatalogWorkout } from "./workout-planner";
+import { trainingExperienceGroup } from "@/lib/training-experience";
 
 export { isPlanningExerciseCompatible, PlanningAvailabilityError } from "./workout-compatibility";
 
@@ -16,7 +17,6 @@ export type PlanningProfile = {
   goal: string;
   experience: string;
   trainingContinuity?: string | null;
-  trainingTechnique?: string | null;
   daysPerWeek: number;
   workoutDistribution?: WorkoutDistribution;
   workoutDistributionFour?: FourDayDistribution;
@@ -25,7 +25,6 @@ export type PlanningProfile = {
   sessionMinutes: number;
   sessionMinutesKnown?: boolean;
   dailyActivity?: string;
-  sleepHours?: number;
   trainingPlace?: string;
   trainingEquipment?: ExerciseEquipment[] | null;
   mealCount: number;
@@ -74,13 +73,13 @@ function numberFromText(value: string, fallback: number) {
   return match ? Number(match[0]) : fallback;
 }
 
-function activityFactor(experience: string, daysPerWeek: number, dailyActivity = "") {
+function activityFactor(daysPerWeek: number, dailyActivity = "") {
   if (dailyActivity.includes("físico")) return 1.65;
   if (dailyActivity.includes("Activo")) return 1.55;
   if (dailyActivity.includes("Algo activo")) return 1.45;
   if (daysPerWeek >= 5) return 1.55;
   if (daysPerWeek >= 3) return 1.45;
-  return experience.includes("Nunca") ? 1.3 : 1.375;
+  return 1.375;
 }
 
 function goalAdjustment(goal: string) {
@@ -91,7 +90,7 @@ function goalAdjustment(goal: string) {
 }
 
 function structureFor(daysPerWeek: number, experience: string) {
-  if (daysPerWeek <= 3 || experience.includes("Nunca") || experience.includes("Menos")) return "Full Body";
+  if (daysPerWeek <= 3 || trainingExperienceGroup(experience) === "beginner") return "Full Body";
   if (daysPerWeek === 4) return "Upper / Lower";
   return "Push / Pull / Legs";
 }
@@ -241,7 +240,7 @@ export function generateInitialPlan(profile: PlanningProfile, catalog: PlanningC
   const preferredMealStyles = profile.preferredMealStyles ?? [];
   const mealsOutSlots = profile.mealsOutSlots ?? [];
   const bmr = 10 * profile.weightKg + 6.25 * profile.heightCm - 5 * profile.age + (profile.sex === "male" ? 5 : -161);
-  const calories = Math.max(profile.sex === "male" ? 1800 : 1500, Math.round((bmr * activityFactor(profile.experience, daysPerWeek, profile.dailyActivity) + goalAdjustment(profile.goal) + (profile.calorieAdjustment ?? 0)) / 10) * 10);
+  const calories = Math.max(profile.sex === "male" ? 1800 : 1500, Math.round((bmr * activityFactor(daysPerWeek, profile.dailyActivity) + goalAdjustment(profile.goal) + (profile.calorieAdjustment ?? 0)) / 10) * 10);
   const proteinGrams = Math.round(profile.weightKg * (profile.goal.includes("Perder") ? 2.1 : 1.8));
   const fatsGrams = Math.round(profile.weightKg * 0.9);
   const carbsGrams = Math.max(0, Math.round((calories - proteinGrams * 4 - fatsGrams * 9) / 4));
@@ -337,7 +336,7 @@ export function generateInitialPlan(profile: PlanningProfile, catalog: PlanningC
     return { ...workout, calories, proteinGrams, carbsGrams, fatsGrams, mealCount, meals };
   }
   const exerciseCount = sessionMinutes <= 30 ? 4 : sessionMinutes <= 45 ? 5 : 6;
-  const beginner = profile.experience.includes("Nunca") || profile.experience.includes("Menos");
+  const beginner = trainingExperienceGroup(profile.experience) === "beginner";
   const performanceFocus = profile.goal.toLowerCase().includes("rendimiento");
   type WorkoutTemplate = { name: string; exercises: Array<string | { preferred: string; fallback: string }> };
   const fullBody: WorkoutTemplate[] = beginner
@@ -495,7 +494,7 @@ export function generateInitialPlan(profile: PlanningProfile, catalog: PlanningC
         const safeName = catalog.length === 0 && restrictions.length ? safeExerciseName(catalogName, restrictions, usedInDay, catalogInfo) : catalogName;
         usedInDay.add(safeName);
         const targetsPriority = priorities.length > 0 && (catalogInfo[safeName]?.muscleGroups ?? []).some((muscleGroup) => priorities.includes(muscleGroup));
-        const baseSets = profile.experience.includes("Nunca") || (profile.sleepHours ?? 8) < 6 ? 2 : 3;
+        const baseSets = trainingExperienceGroup(profile.experience) === "beginner" ? 2 : 3;
         return [{
           name: safeName,
           sets: targetsPriority ? Math.min(5, baseSets + 1) : baseSets, // extra volume for the muscle groups the user asked to prioritize
@@ -569,7 +568,6 @@ export function parsePlanningProfile(profile: Record<string, unknown>, calorieAd
     goal: String(profile.primary_goal),
     experience: String(profile.experience),
     trainingContinuity: typeof profile.training_continuity === "string" ? profile.training_continuity : null,
-    trainingTechnique: typeof profile.training_technique === "string" ? profile.training_technique : null,
     daysPerWeek: numberFromText(String(profile.days_per_week ?? "3"), 3),
     workoutDistribution: profile.workout_distribution ?? "full_body",
     workoutDistributionFour: profile.workout_distribution_four ?? "automatic",
@@ -578,7 +576,6 @@ export function parsePlanningProfile(profile: Record<string, unknown>, calorieAd
     sessionMinutes: sessionMinutes || 60,
     sessionMinutesKnown: Number.isFinite(sessionMinutes) && sessionMinutes > 0,
     dailyActivity: String(profile.daily_activity ?? ""),
-    sleepHours: Number(profile.sleep_hours ?? 8),
     trainingPlace,
     trainingEquipment: trainingPlace === "Gimnasio" ? gymEquipmentPreset() : Array.isArray(equipment) ? equipment : null,
     mealCount: Number(profile.meal_count ?? 4),

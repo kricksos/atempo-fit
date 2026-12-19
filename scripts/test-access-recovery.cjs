@@ -132,7 +132,7 @@ async function main() {
     }
 
     reset();
-    states = [21, { training_place: "Casa", motivation: "Salud" }, "a".repeat(64), false, false, false, null, false, false];
+    states = [16, { training_place: "Casa", meal_count: "4 comidas" }, "a".repeat(64), false, false, false, null, false, false];
     let requests = [];
     globalThis.fetch = async (url) => {
       requests.push(url);
@@ -153,7 +153,7 @@ async function main() {
     assert.deepEqual(destinations, ["/workout/builder"]);
 
     reset();
-    states = [21, { training_place: "Casa", motivation: "Salud" }, "a".repeat(64), false, false, false, null, false, false];
+    states = [16, { training_place: "Casa", meal_count: "4 comidas" }, "a".repeat(64), false, false, false, null, false, false];
     requests = [];
     let firstComplete = true;
     globalThis.fetch = async (url) => {

@@ -45,7 +45,6 @@ function Enfoque({ exercises, simulate }: DesignProps) {
       </div>
       <div className="overflow-hidden rounded-[2rem] bg-[#123a43] shadow-[0_24px_70px_rgba(27,65,75,0.16)]">
         <Picture media={media} />
-        <div className="px-6 pt-3 text-[11px] leading-4 text-[#b8cece]">Ilustración orientativa con IA; no es una guía técnica.</div>
         <div className="flex flex-wrap items-end justify-between gap-3 p-6 text-white"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#91e4d1]">Primer ejercicio</p><h2 className="mt-2 text-2xl font-semibold">Sentadilla a banco</h2><p className="mt-2 text-sm text-[#c5d8da]">3 series · 8–12 repeticiones</p></div><span className="grid size-10 place-items-center rounded-full border border-white/20 text-[#9df0dc]"><ArrowRight size={18} aria-hidden="true" /></span></div>
       </div>
     </main>
@@ -65,7 +64,6 @@ function Flujo({ exercises, simulate }: DesignProps) {
       <div className="mt-8 grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="overflow-hidden rounded-[1.75rem] border border-[#e0e8e9] bg-white shadow-[0_14px_40px_rgba(26,59,68,0.06)]">
           <Picture media={media} height="h-64 sm:h-72" />
-          <p className="px-5 pt-3 text-[11px] leading-4 text-[#71858e]">Ilustración orientativa con IA; no es una guía técnica.</p>
           <div className="flex items-center gap-4 p-5"><span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#e1f4ef] text-sm font-bold text-[#087e72]">01</span><div><p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#71858e]">Primer ejercicio</p><h2 className="mt-1 text-xl font-semibold">Sentadilla a banco</h2></div></div>
         </div>
         <div className="flex flex-col rounded-[1.75rem] border border-[#e0e8e9] bg-white p-6 shadow-[0_14px_40px_rgba(26,59,68,0.06)]"><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#07877d]">Antes de comenzar</p><h2 className="mt-3 text-2xl font-semibold tracking-[-0.04em]">Tu primer paso</h2><p className="mt-3 text-sm leading-6 text-[#657d88]">Revisa el primer ejercicio. Podrás registrar tus series y consultar los siguientes durante la sesión.</p><div className="mt-5 space-y-3 border-t border-[#e6eeee] pt-5 text-sm text-[#4c6972]"><p className="flex items-center justify-between"><span>Series</span><strong className="text-[#173c49]">3</strong></p><p className="flex items-center justify-between"><span>Repeticiones</span><strong className="text-[#173c49]">8–12</strong></p><p className="flex items-center justify-between"><span>Después</span><strong className="text-[#173c49]">5 ejercicios más</strong></p></div><div className="mt-7 lg:mt-auto lg:pt-7"><StartButton simulate={simulate} /></div></div>

@@ -8,7 +8,7 @@ import { twoDayVarietyKey } from "../src/features/planning/two-day-candidates";
 import type { PlanningCatalogExercise } from "../src/lib/exercise-catalog";
 import { gymEquipmentPreset, type ExerciseEquipment } from "../src/lib/exercise-equipment";
 import { automaticFullBodySessions, workoutReplacementSessions, workoutTemplates } from "../src/lib/workout-templates";
-import { continuityOptions, techniqueOptions } from "../src/lib/training-experience";
+import { continuityOptions, experienceChoiceFor, experienceChoiceFromAnswer, experienceChoices, sameTrainingExperienceGroup, trainingExperienceGroup, trainingProfileForReadinessChoice, trainingReadinessChoiceFor } from "../src/lib/training-experience";
 import { priorityLabelsFromTags, priorityTagsFromLabels, togglePrioritySelection } from "../src/lib/priorities";
 
 function exercise(name: string, primaryMuscle: string, equipment: ExerciseEquipment[] = [], restrictions: string[] = []): PlanningCatalogExercise {
@@ -50,6 +50,22 @@ const base = {
 const home: ExerciseEquipment[] = ["resistance_band", "backpack", "dumbbell", "step", "kettlebell"];
 const gym = gymEquipmentPreset();
 const byName = new Map(catalog.map((item) => [item.name, item]));
+
+assert.equal(experienceChoices.length, 3);
+assert.ok(experienceChoices.every((choice) => choice.description.length > 0));
+assert.equal(trainingExperienceGroup("Menos de 1 año"), "beginner");
+assert.equal(trainingExperienceGroup("Más de 5 años"), "experienced");
+assert.equal(experienceChoiceFor("Menos de 1 año")?.value, experienceChoices[0].value);
+assert.equal(sameTrainingExperienceGroup("Nunca he entrenado", "Menos de 1 año"), true);
+assert.equal(sameTrainingExperienceGroup("Entre 3 y 5 años", "Más de 5 años"), true);
+assert.equal(sameTrainingExperienceGroup("Entre 1 y 3 años", "Entre 3 y 5 años"), false);
+assert.equal(trainingReadinessChoiceFor("Entre 1 y 3 años", continuityOptions[1])?.value, experienceChoices[0].value);
+assert.equal(trainingReadinessChoiceFor("Entre 3 y 5 años", continuityOptions[0])?.value, experienceChoices[2].value);
+assert.deepEqual(trainingProfileForReadinessChoice(experienceChoices[0].value, "Más de 5 años"), {
+  experience: "Más de 5 años",
+  trainingContinuity: continuityOptions[1],
+});
+assert.equal(experienceChoiceFromAnswer(experienceChoices[1].value)?.group, "intermediate");
 
 function assertInjuryAdaptation(profile: PlanningProfile & { restrictions: string[]; trainingEquipment: ExerciseEquipment[] }, plan: ReturnType<typeof generateInitialPlan>) {
   assert.ok(plan.days.length > 0 && plan.days.length <= profile.daysPerWeek);
@@ -166,6 +182,7 @@ assert.equal(parsePlanningProfile({ workout_distribution_five: "upper_lower_push
 assert.throws(() => parsePlanningProfile({ workout_distribution_six: "invalid" }), PlanningAvailabilityError);
 assert.equal(parsePlanningProfile({}).workoutDistributionSix, "automatic");
 assert.equal(parsePlanningProfile({ workout_distribution_six: "push_pull_legs" }).workoutDistributionSix, "push_pull_legs");
+assert.deepEqual(parsePlanningProfile({ sleep_hours: 4 }), parsePlanningProfile({}));
 
 const fourFullBodyProfile = { ...base, daysPerWeek: 4, sessionMinutes: 45, trainingPlace: "Gimnasio", trainingEquipment: gym, workoutDistributionFour: "full_body" as const };
 const fourFullBody = generateInitialPlan(fourFullBodyProfile, catalog, { allowAdaptation: true });
@@ -472,15 +489,16 @@ const fit45 = generateInitialPlan({ ...normalProfile, experience: "Entre 1 y 3 a
 assert.ok(fit45.days.every((day) => day.exercises.length >= 6 && day.exercises.every((item) => item.sets >= 3)));
 assert.ok(fit45.days.every((day) => estimateStrengthSeconds(day.exercises) >= 45 * 60 * 0.8 &&
   estimateStrengthSeconds(day.exercises) <= 45 * 60 * 1.1));
-const parsedTraining = parsePlanningProfile({ experience: "Más de 5 años", training_continuity: continuityOptions[1], training_technique: techniqueOptions[0] });
+const parsedTraining = parsePlanningProfile({ experience: "Más de 5 años", training_continuity: continuityOptions[1], training_technique: "dato legado" });
 assert.equal(parsedTraining.trainingContinuity, continuityOptions[1]);
-assert.equal(parsedTraining.trainingTechnique, techniqueOptions[0]);
+assert.equal("trainingTechnique" in parsedTraining, false);
 const experienced = { ...normalProfile, experience: "Más de 5 años" };
 const legacyPlan = generateInitialPlan(experienced, catalog, { allowAdaptation: true });
-const returningPlan = generateInitialPlan({ ...experienced, trainingContinuity: continuityOptions[1], trainingTechnique: techniqueOptions[0] }, catalog, { allowAdaptation: true });
-const needsHelpPlan = generateInitialPlan({ ...experienced, trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[1] }, catalog, { allowAdaptation: true });
+const returningPlan = generateInitialPlan({ ...experienced, trainingContinuity: continuityOptions[1] }, catalog, { allowAdaptation: true });
+const legacyTechniqueProfile = { ...experienced, trainingContinuity: continuityOptions[0], training_technique: "Necesito ayuda con la técnica o las cargas" };
+const regularPlan = generateInitialPlan(legacyTechniqueProfile, catalog, { allowAdaptation: true });
 assert.notDeepEqual(returningPlan.days, legacyPlan.days);
-assert.deepEqual(returningPlan.days, needsHelpPlan.days);
+assert.deepEqual(regularPlan.days, legacyPlan.days);
 assert.ok(returningPlan.workoutAdaptations.some((item) => item.kind === "review" && item.reasons.some((reason) => reason.includes("continuidad"))));
 const foodChanged = generateInitialPlan({ ...normalProfile, age: 45, weightKg: 90, mealCount: 5 }, catalog, { allowAdaptation: true });
 assert.deepEqual(normal.days, foodChanged.days);
@@ -928,7 +946,7 @@ for (const name of new Set(advancedTemplate.days.flatMap((day) => day.exercises.
 }
 const advancedProfile = {
   ...base, experience: "Entre 3 y 5 años", trainingContinuity: continuityOptions[0],
-  trainingTechnique: techniqueOptions[0], trainingPlace: "Gimnasio", trainingEquipment: gym,
+  trainingPlace: "Gimnasio", trainingEquipment: gym,
   daysPerWeek: 4, sessionMinutes: 60, priorities: ["pecho"],
 };
 const advanced = generateInitialPlan(advancedProfile, advancedCatalog, { allowAdaptation: true });
@@ -937,7 +955,7 @@ assert.ok(advanced.days.every((day) => day.exercises.every((item) => item.sets >
 assert.ok(advanced.workoutAdaptations.some((item) => item.kind === "review" && item.reasons.some((reason) => reason.includes("base anterior"))));
 assert.notEqual(generateInitialPlan({ ...advancedProfile, workoutDistributionFour: "muscle_groups" }, advancedCatalog, { allowAdaptation: true }).structure, advancedTemplate.name);
 const fallbackProfiles = [
-  { trainingContinuity: null }, { trainingTechnique: techniqueOptions[1] }, { experience: "Entre 1 y 3 años" },
+  { trainingContinuity: null }, { trainingContinuity: continuityOptions[1] }, { experience: "Entre 1 y 3 años" },
   { daysPerWeek: 2 }, { daysPerWeek: 3 }, { trainingPlace: "Casa" }, { trainingEquipment: [] },
   { restrictions: ["shoulder_injury"] }, { restrictionsKnown: false }, { sessionMinutesKnown: false },
   { sessionMinutes: advancedTemplate.minutes - 1 }, { goal: "Mejorar salud general" },

@@ -2,7 +2,7 @@ import type { PlanningCatalogExercise } from "@/lib/exercise-catalog";
 import { normalizeSummaryMuscle } from "@/lib/exercise-muscles";
 import { injuryLabelsFromRestrictions } from "@/lib/injuries";
 import { normalizeTrainingPlace } from "@/lib/training-place";
-import { advancedTrainingReadiness, continuityOptions, experienceOptions, techniqueOptions } from "@/lib/training-experience";
+import { advancedTrainingReadiness, continuityOptions, experienceOptions, trainingExperienceGroup } from "@/lib/training-experience";
 import { automaticFourDaySessions, automaticFullBodySessions, workoutReplacementSessions, workoutTemplates, type TemplateDay, type TemplateExercise, type WorkoutTemplate } from "@/lib/workout-templates";
 import type { GeneratedPlan, PlanningProfile, WorkoutAdaptation } from "./engine";
 import { mainMovement } from "./movement-patterns";
@@ -91,9 +91,9 @@ function orderAutomaticSessions(days: PlanDay[], catalog: PlanningCatalogExercis
   }));
 }
 
-function usesBeginnerBase(profile: Pick<PlanningProfile, "experience" | "trainingContinuity" | "trainingTechnique">) {
-  return profile.experience.includes("Nunca") || profile.experience.includes("Menos") ||
-    profile.trainingContinuity === continuityOptions[1] || profile.trainingTechnique === techniqueOptions[1];
+function usesBeginnerBase(profile: Pick<PlanningProfile, "experience" | "trainingContinuity">) {
+  return trainingExperienceGroup(profile.experience) === "beginner" ||
+    profile.trainingContinuity === continuityOptions[1];
 }
 
 export function workoutLoadAndDurationReviews(profile: PlanningProfile, catalog: PlanningCatalogExercise[], days: PlanDay[]) {
@@ -1003,8 +1003,9 @@ export function planCatalogWorkout(profile: PlanningProfile, catalog: PlanningCa
   }
   const place = normalizeTrainingPlace(profile.trainingPlace);
   if (!place) throw new PlanningAvailabilityError("Indica dónde entrenas antes de generar la rutina.");
-  const experience = ["Nunca he entrenado", "Menos de 1 año", "Entre 1 y 3 años", "Entre 3 y 5 años", "Más de 5 años"];
-  if (!experience.includes(profile.experience)) throw new PlanningAvailabilityError("Revisa tu experiencia antes de generar la rutina.");
+  if (!experienceOptions.some((experience) => experience === profile.experience)) {
+    throw new PlanningAvailabilityError("Revisa tu experiencia antes de generar la rutina.");
+  }
   const restrictions = profile.restrictions ?? [];
   if (!Array.isArray(restrictions) || restrictions.some((restriction) => typeof restriction !== "string" ||
     (injuryLabelsFromRestrictions([restriction])[0] === "Ninguna" && !catalog.some((exercise) => exercise.restrictions.includes(restriction))))) {
@@ -1018,10 +1019,9 @@ export function planCatalogWorkout(profile: PlanningProfile, catalog: PlanningCa
   const readiness = advancedTrainingReadiness({
     experience: profile.experience,
     training_continuity: profile.trainingContinuity,
-    training_technique: profile.trainingTechnique,
   });
   const advancedCandidate = !selectedSixDays && profile.workoutDistributionFour !== "muscle_groups" && readiness === "ready" &&
-    (profile.experience === experienceOptions[3] || profile.experience === experienceOptions[4]) &&
+    trainingExperienceGroup(profile.experience) === "experienced" &&
     profile.restrictionsKnown !== false && Array.isArray(profile.restrictions) && restrictions.length === 0 &&
     ["Ganar masa muscular", "Recomposición corporal", "Mejorar rendimiento"].includes(profile.goal) &&
     profile.sessionMinutesKnown !== false && Number.isFinite(profile.sessionMinutes) && profile.sessionMinutes > 0
@@ -1129,7 +1129,7 @@ export function planCatalogWorkout(profile: PlanningProfile, catalog: PlanningCa
   if (readiness === "ready" && profile.workoutDistributionFour !== "muscle_groups") {
     reasons.push("No se ha encontrado una adaptación avanzada completa que cumpla los criterios automáticos de perfil, objetivo, días, material, restricciones y tiempo. Se propone una base anterior, pendiente de revisión profesional.");
   }
-  if (beginner && !profile.experience.includes("Nunca") && !profile.experience.includes("Menos")) {
+  if (beginner && trainingExperienceGroup(profile.experience) !== "beginner") {
     reasons.push("Se ha elegido una base inicial por la continuidad o la autoevaluación técnica indicadas. Es un punto de partida orientativo; consulta a un profesional para ajustarlo.");
   }
   const workoutAdaptations: WorkoutAdaptation[] = [];

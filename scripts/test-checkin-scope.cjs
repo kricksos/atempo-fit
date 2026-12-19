@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const { z } = require("zod");
-const { continuityOptions, techniqueOptions } = require("../src/lib/training-experience.ts");
+const { continuityOptions } = require("../src/lib/training-experience.ts");
 
 const initialProfile = {
   user_id: "fixture", primary_goal: "Ganar masa muscular", days_per_week: 3, session_duration_minutes: 60,
@@ -120,13 +120,13 @@ async function main() {
   assert.equal(result.action, "no_change");
   assert.equal(wrote("workout_plan_versions"), false);
 
-  reset({ experience: "Entre 1 y 3 años", training_continuity: null, training_technique: null });
-  result = await submit({ mode: "workout", selfReport: "bien", experience: "Entre 3 y 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0] });
+  reset({ experience: "Entre 1 y 3 años", training_continuity: null, training_technique: "dato antiguo" });
+  result = await submit({ mode: "workout", selfReport: "bien", experience: "Entre 3 y 5 años", trainingContinuity: continuityOptions[0] });
   assert.equal(result.action, "profile_updated_plan_kept");
   assert.ok(result.changed.includes("continuidad del entrenamiento"));
   assert.equal(lastProfileWrite().experience, "Entre 3 y 5 años");
   assert.equal(lastProfileWrite().training_continuity, continuityOptions[0]);
-  assert.equal(lastProfileWrite().training_technique, techniqueOptions[0]);
+  assert.equal("training_technique" in lastProfileWrite(), false);
   assert.equal(lastProfileWrite().workout_plan_review_needed, true);
 
   reset();
@@ -176,20 +176,20 @@ async function main() {
   assert.equal(tooMany.status, 400);
   assert.equal(writes.length, 0);
 
-  reset({ experience: "Entre 1 y 3 años", training_continuity: continuityOptions[1], training_technique: techniqueOptions[1] });
-  await submit({ mode: "nutrition", experience: "Más de 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0] });
+  reset({ experience: "Entre 1 y 3 años", training_continuity: continuityOptions[1], training_technique: "dato antiguo" });
+  await submit({ mode: "nutrition", experience: "Más de 5 años", trainingContinuity: continuityOptions[0], trainingTechnique: "dato ignorado" });
   assert.equal(lastProfileWrite().experience, "Entre 1 y 3 años");
   assert.equal(lastProfileWrite().training_continuity, continuityOptions[1]);
-  assert.equal(lastProfileWrite().training_technique, techniqueOptions[1]);
+  assert.equal("training_technique" in lastProfileWrite(), false);
 
   reset({ experience: "Entre 1 y 3 años", training_continuity: null, training_technique: null });
-  const payload = { ...base, mode: "workout", confirm: false, trainingContinuity: continuityOptions[0], trainingTechnique: techniqueOptions[0] };
+  const payload = { ...base, mode: "workout", confirm: false, trainingContinuity: continuityOptions[0], trainingTechnique: "dato antiguo" };
   const preview = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }));
   const proposal = await preview.json();
   assert.equal(writes.length, 0);
-  const stale = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, trainingTechnique: techniqueOptions[1], confirm: true, proposalToken: proposal.proposalToken }) }));
-  assert.equal(stale.status, 409);
-  assert.equal(writes.length, 0);
+  const confirmed = await POST(new Request("http://localhost/api/profile/checkin", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, trainingTechnique: "otro dato antiguo", confirm: true, proposalToken: proposal.proposalToken }) }));
+  assert.equal(confirmed.status, 200);
+  assert.ok(writes.length > 0);
 
   reset();
   const priorityPayload = { ...base, mode: "workout", confirm: false, priorities: ["Pecho"] };

@@ -14,9 +14,11 @@ const common = {
   prescription: "8-12",
   timed: false,
   previousLogs: [{ exerciseId: "squat", setNumber: 1, weightKg: 20, repetitions: 10, durationSeconds: null }],
+  personalBestSeconds: null,
   sets: [{ weightKg: 25, repetitions: 8, durationSeconds: null }],
   media: null,
   onUpdateSet: () => {},
+  onRecordTimedSet: () => {},
   onPrevious: () => {},
   onNext: () => {},
   onComplete: () => {},
@@ -29,26 +31,46 @@ const strength = renderToStaticMarkup(<OrbitSession {...common} />);
 assert.match(strength, /Peso en kg, serie 1/);
 assert.match(strength, /Repeticiones, serie 1/);
 assert.match(strength, /20 kg × 10/);
-assert.match(strength, /Descanso: 90 s/);
+assert.match(strength, /Descanso tras la serie: 90 s/);
 assert.match(strength, /Sujeta el recipiente con firmeza/);
 assert.match(strength, /Iniciar descanso/);
 assert.match(strength, /Siguiente ejercicio/);
 
 const timed = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Plancha", repetitions: "30 segundos" }} activeIndex={1} timed previousLogs={[]} prescription="30 segundos" error="Revisa los segundos." />);
-assert.match(timed, /Iniciar ejercicio/);
-assert.match(timed, /Tiempo objetivo: 30 s/);
-assert.match(timed, /Segundos realizados, serie 1/);
-assert.match(timed, /aria-label="Iniciar ejercicio, serie 1"/);
+assert.match(timed, /Iniciar serie/);
+assert.match(timed, /Cronómetro de la serie/);
+assert.match(timed, /Mejor marca personal/);
+assert.doesNotMatch(timed, /Tiempo objetivo: 30 s/);
+assert.doesNotMatch(timed, /Segundos realizados, serie 1/);
+assert.match(timed, /aria-label="Cronómetro, serie 1"/);
 assert.doesNotMatch(timed, /Temporizador de descanso/);
 assert.doesNotMatch(timed, /Peso en kg, serie 1/);
 assert.match(timed, /role="alert"[^>]*>Revisa los segundos\./);
 assert.match(timed, /Finalizar entrenamiento/);
 
-const lateralPlank = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Plancha lateral", repetitions: "30 segundos" }} timed />);
-assert.match(lateralPlank, /Temporizador del ejercicio/);
+const threeTimedSets = [1, 2, 3].map(() => ({ weightKg: 0, repetitions: 0, durationSeconds: null }));
+const timedThree = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Plancha", sets: 3, repetitions: "30 segundos" }} timed previousLogs={[]} sets={threeTimedSets} />);
+assert.equal((timedThree.match(/Cronómetro de la serie/g) ?? []).length, 1);
+assert.match(timedThree, /Serie 1 de 3/);
+assert.match(timedThree, /Serie 2/);
+assert.match(timedThree, /Serie 3/);
+assert.match(timedThree, /Pendiente/);
+const timedComplete = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Plancha", sets: 3, repetitions: "30 segundos" }} timed previousLogs={[]} sets={[
+  { weightKg: 0, repetitions: 0, durationSeconds: 24 },
+  { weightKg: 0, repetitions: 0, durationSeconds: 22 },
+  { weightKg: 0, repetitions: 0, durationSeconds: 18 },
+]} />);
+assert.doesNotMatch(timedComplete, /Cronómetro de la serie/);
+assert.match(timedComplete, /Todas las series completadas/);
+assert.match(timedComplete, /00:24/);
+assert.match(timedComplete, /00:22/);
+assert.match(timedComplete, /00:18/);
+
+const lateralPlank = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Plancha lateral", repetitions: "30 segundos" }} timed previousLogs={[]} />);
+assert.match(lateralPlank, /Cronómetro de la serie/);
 assert.doesNotMatch(lateralPlank, /Temporizador de descanso/);
-const otherTimed = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Otro ejercicio", repetitions: "30 segundos" }} timed />);
-assert.match(otherTimed, /Temporizador del ejercicio/);
+const otherTimed = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, name: "Otro ejercicio", repetitions: "30 segundos" }} timed previousLogs={[]} />);
+assert.match(otherTimed, /Cronómetro de la serie/);
 assert.match(otherTimed, /Temporizador de descanso/);
 
 const noRest = renderToStaticMarkup(<OrbitSession {...common} exercise={{ ...exercise, restSeconds: 0 }} />);

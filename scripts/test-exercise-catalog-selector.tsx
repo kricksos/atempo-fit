@@ -263,10 +263,11 @@ const player = renderToStaticMarkup(React.createElement(WorkoutPlayerRebuilt, {
   workoutName: "Rutina",
   exercises: [{ id: "1", name: "Plancha", sets: 3, repetitions: "8", restSeconds: 30, media: getExerciseMedia("Plancha"), illustration: true }],
   lastPerformance: [],
+  personalBestTimes: {},
 }));
-assert.match(player, /Ilustración orientativa con IA; no es una guía técnica/);
-assert.match(player, /20-30 segundos/);
-assert.doesNotMatch(player, /20-30 segundos repeticiones/);
+assert.doesNotMatch(player, /Ilustración orientativa con IA; no es una guía técnica/);
+assert.match(player, /3 series/);
+assert.doesNotMatch(player, /20-30 segundos/);
 assert.equal((player.match(/posición final/g) ?? []).length, 0);
 
 const migration = readFileSync(path.join(process.cwd(), "supabase", "migrations", "0045_add_manual_exercises.sql"), "utf8");

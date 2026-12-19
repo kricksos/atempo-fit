@@ -17,7 +17,7 @@ export type WorkoutSessionRequest =
   | { action: "start"; workoutDayId: string }
   | { action: "save"; sessionId: string; logs: LogPayload[] }
   | { action: "complete"; sessionId: string; durationMinutes: number; logs: LogPayload[] };
-type WorkoutPlayerProps = { workoutDayId: string; workoutName: string; exercises: WorkoutExercise[]; lastPerformance: PreviousLog[]; hasInjury?: boolean } & (
+type WorkoutPlayerProps = { workoutDayId: string; workoutName: string; exercises: WorkoutExercise[]; lastPerformance: PreviousLog[]; personalBestTimes: Record<string, number>; hasInjury?: boolean } & (
   | { mode?: "real" }
   | { mode: "preview"; requestSession: (request: WorkoutSessionRequest) => Promise<Response> }
 );
@@ -76,13 +76,13 @@ function ExerciseMotionContent({ exercise, heightClass, reducedMotion }: { exerc
         transition={animated ? { duration: 3.2, repeat: Infinity, ease: "easeInOut", times: [0, 0.36, 0.5, 0.86, 1] } : undefined}
       ><ExtendedExerciseImage key={exercise.media[1]} src={exercise.media[1]} alt={`${exercise.name}, posición final`} onLoad={markLoaded} onError={setFailedImage} /></motion.div>}
     </div>
-    <p className="px-4 pt-3 text-xs font-semibold text-[#d8e0d9]">{failedImage === exercise.media[1] && exercise.media[0] !== exercise.media[1] ? "Movimiento no disponible. " : ""}{exercise.illustration ? "Ilustración orientativa con IA; no es una guía técnica" : "Demostración del movimiento"}</p>
+    {(failedImage === exercise.media[1] && exercise.media[0] !== exercise.media[1] || !exercise.illustration) && <p className="px-4 pt-3 text-xs font-semibold text-[#d8e0d9]">{failedImage === exercise.media[1] && exercise.media[0] !== exercise.media[1] ? "Movimiento no disponible. " : ""}{!exercise.illustration ? "Demostración del movimiento" : ""}</p>}
     </>
   );
 }
 
 export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
-  const { workoutDayId, workoutName, exercises, lastPerformance } = props;
+  const { workoutDayId, workoutName, exercises, lastPerformance, personalBestTimes } = props;
   const preview = props.mode === "preview";
   const requestSession = props.mode === "preview" ? props.requestSession : postWorkoutSession;
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -125,13 +125,20 @@ export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
     setLogs((current) => ({ ...current, [activeExercise.id]: current[activeExercise.id].map((set, index) => index === setIndex ? { ...set, [field]: value } : set) }));
   }
 
-  function payloadFor(exerciseId: string) {
-    return logs[exerciseId].map((set, index) => ({ exerciseId, setNumber: index + 1, weightKg: set.weightKg, repetitions: set.repetitions, durationSeconds: set.durationSeconds }));
+  function recordTimedSet(setIndex: number, durationSeconds: number) {
+    const exerciseId = activeExercise.id;
+    const updatedSets = logs[exerciseId].map((set, index) => index === setIndex ? { ...set, durationSeconds } : set);
+    setLogs((current) => ({ ...current, [exerciseId]: current[exerciseId].map((set, index) => index === setIndex ? { ...set, durationSeconds } : set) }));
+    void saveExercise(exerciseId, updatedSets);
   }
 
-  async function saveExercise() {
+  function payloadFor(exerciseId: string, exerciseSets: SetLog[] = logs[exerciseId]) {
+    return exerciseSets.map((set, index) => ({ exerciseId, setNumber: index + 1, weightKg: set.weightKg, repetitions: set.repetitions, durationSeconds: set.durationSeconds }));
+  }
+
+  async function saveExercise(exerciseId = activeExercise.id, exerciseSets = logs[exerciseId]) {
     if (!sessionId) return true;
-    if (logs[activeExercise.id].some((set) => set.durationSeconds !== null && (!Number.isInteger(set.durationSeconds) || set.durationSeconds < 1 || set.durationSeconds > 3600))) {
+    if (exerciseSets.some((set) => set.durationSeconds !== null && (!Number.isInteger(set.durationSeconds) || set.durationSeconds < 1 || set.durationSeconds > 3600))) {
       setError("Los segundos indicados deben ser un número entero entre 1 y 3600.");
       return false;
     }
@@ -139,7 +146,7 @@ export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
     setError(null);
     setSavedMessage(null);
     try {
-      const response = await requestSession({ action: "save", sessionId, logs: payloadFor(activeExercise.id) });
+      const response = await requestSession({ action: "save", sessionId, logs: payloadFor(exerciseId, exerciseSets) });
       if (!response.ok) { setError("No hemos podido guardar este ejercicio. Inténtalo de nuevo."); return false; }
       setSavedMessage(preview ? "Registro de ejemplo; no se guarda." : "Ejercicio guardado");
       return true;
@@ -199,7 +206,7 @@ export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
       const isTimed = isTimedPrescription(exercise.name, exercise.repetitions);
       return {
         name: exercise.name,
-        prescription: `${exercise.sets} ${exercise.sets === 1 ? "serie" : "series"} · ${displayPrescription(exercise.name, exercise.repetitions)}${isTimed ? "" : " repeticiones"}`,
+        prescription: `${exercise.sets} ${exercise.sets === 1 ? "serie" : "series"}${isTimed ? "" : ` · ${displayPrescription(exercise.name, exercise.repetitions)} repeticiones`}`,
         restSeconds: exercise.restSeconds,
         media: exercise.media,
         illustration: exercise.illustration,
@@ -210,7 +217,7 @@ export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
   }
 
   const progress = ((activeIndex + 1) / exercises.length) * 100;
-  return <OrbitSession
+  return <OrbitSession key={`${activeExercise.id}-${activeIndex}`}
     workoutName={workoutName}
     exercise={activeExercise}
     activeIndex={activeIndex}
@@ -219,9 +226,11 @@ export function WorkoutPlayerRebuilt(props: WorkoutPlayerProps) {
     prescription={prescription}
     timed={timed}
     previousLogs={previousExerciseLogs}
+    personalBestSeconds={personalBestTimes[activeExercise.id] ?? null}
     sets={logs[activeExercise.id]}
-    media={<ExerciseMotion key={activeExercise.id} exercise={activeExercise} heightClass="h-72 sm:h-96" />}
+    media={<ExerciseMotion key={activeExercise.id} exercise={activeExercise} heightClass="h-48 sm:h-96" />}
     onUpdateSet={updateSet}
+    onRecordTimedSet={recordTimedSet}
     onPrevious={() => setActiveIndex((index) => Math.max(0, index - 1))}
     onNext={nextExercise}
     onComplete={completeWorkout}

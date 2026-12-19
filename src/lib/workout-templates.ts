@@ -7,7 +7,7 @@ import { gymEquipmentPreset, isExerciseEquipment, type ExerciseEquipment } from 
 import { injuryLabelsFromRestrictions } from "@/lib/injuries";
 import { researchWorkoutTemplates } from "@/lib/research-workout-templates";
 import { normalizeTrainingPlace } from "@/lib/training-place";
-import { advancedTrainingReadiness, experienceOptions } from "@/lib/training-experience";
+import { advancedTrainingReadiness, experienceOptions, trainingExperienceGroup } from "@/lib/training-experience";
 
 export type TemplateExercise = {
   name: string;
@@ -301,7 +301,7 @@ export const workoutTemplates = templateDefinitions.map((template) => ({
   minutes: Math.ceil(Math.max(...template.days.map((day) => estimateStrengthSeconds(day.exercises))) / 60) + (template.estimatedExtraMinutes ?? 0),
 }));
 
-type TemplateProfile = { experience: unknown; training_continuity?: unknown; training_technique?: unknown; training_place: unknown; training_equipment: unknown; restrictions: unknown; days_per_week?: unknown; session_duration_minutes?: unknown };
+type TemplateProfile = { experience: unknown; training_continuity?: unknown; training_place: unknown; training_equipment: unknown; restrictions: unknown; days_per_week?: unknown; session_duration_minutes?: unknown };
 type TemplateCard = { id: string; name: string; available?: boolean };
 export type TemplateReview = {
   template: WorkoutTemplate;
@@ -316,13 +316,13 @@ export function reviewWorkoutTemplate(template: WorkoutTemplate, profile: Templa
   if ((!profile || !experienceOptions.some((option) => option === profile.experience)) && template.level !== "advanced") {
     issues.push("Completa tu experiencia en el perfil antes de utilizar esta rutina.");
   }
-  const beginner = typeof profile?.experience === "string" && (profile.experience.includes("Nunca") || profile.experience.includes("Menos"));
+  const beginner = trainingExperienceGroup(profile?.experience) === "beginner";
   if (beginner && template.level === "intermediate") issues.push("Esta rutina es de nivel intermedio y tu perfil indica nivel principiante.");
   if (template.level === "advanced") {
     const readiness = advancedTrainingReadiness(profile ?? { experience: null });
-    if (readiness === "unknown") warnings.push("Faltan datos de experiencia, continuidad o técnica para valorar esta rutina avanzada. Revísala con un profesional antes de utilizarla.");
-    if (readiness === "not_ready") warnings.push("Esta rutina avanzada puede no encajar con tu experiencia, continuidad o autoevaluación técnica. Revísala con un profesional antes de utilizarla.");
-    if (readiness === "ready") warnings.push("La experiencia y la técnica son autodeclaradas y no garantizan que esta rutina avanzada sea adecuada para ti. Consulta a un profesional si tienes dudas.");
+    if (readiness === "unknown") warnings.push("Faltan datos de experiencia o continuidad para valorar esta rutina avanzada. Revísala con un profesional antes de utilizarla.");
+    if (readiness === "not_ready") warnings.push("Esta rutina avanzada puede no encajar con tu experiencia o continuidad. Revísala con un profesional antes de utilizarla.");
+    if (readiness === "ready") warnings.push("La experiencia y la continuidad son autodeclaradas y no garantizan que esta rutina avanzada sea adecuada para ti. Consulta a un profesional si tienes dudas.");
   }
   const place = normalizeTrainingPlace(profile?.training_place);
   if (!place) issues.push("Indica dónde entrenas en tu perfil.");
