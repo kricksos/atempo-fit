@@ -212,6 +212,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Revisa los datos numéricos de tu cuestionario y vuelve a intentarlo." }, { status: 400 });
     }
 
+    if (authData.user.email) {
+      const { error: accountError } = await supabase.from("users").upsert(
+        { id: userId, email: authData.user.email },
+        { onConflict: "id", ignoreDuplicates: true },
+      );
+      if (accountError) {
+        console.error("Unable to restore account record before onboarding conversion", {
+          code: accountError.code,
+          message: accountError.message,
+        });
+        return NextResponse.json({ error: "Unable to restore account record." }, { status: 503 });
+      }
+    }
+
     const { data: conversionResult, error: conversionError } = await supabase.rpc("convert_onboarding_session", {
       p_session_id: session.id,
       p_user_id: userId,

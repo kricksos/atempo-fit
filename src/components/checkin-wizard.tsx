@@ -60,7 +60,7 @@ const steps: Step[] = [
   { key: "distributionFour", title: "¿Cómo quieres organizar tus 4 días?", description: "Elige cómo repartir tu entrenamiento a lo largo de la semana.", options: [] },
   { key: "distributionFive", title: "¿Cómo quieres organizar tus 5 días?", description: "Las dos opciones incluyen dos sesiones de piernas con distinto énfasis.", options: [] },
   { key: "distributionSix", title: "¿Cómo quieres organizar tus 6 días?", description: "Elige cómo repartir las sesiones. Las dos opciones incluyen dos días de piernas con distinto énfasis.", options: [] },
-  { key: "duration", title: "¿Cuánto tiempo tienes para fuerza por sesión?", description: "Orientativo (hasta un 10 % más): incluye calentamiento, descansos y abdominales. El cardio va aparte y es opcional, aunque puede ser importante según tu objetivo.", options: durationOptions },
+  { key: "duration", title: "¿Cuánto tiempo puedes dedicar al entrenamiento de fuerza en cada sesión?", description: "Orientativo (hasta un 10 % más): incluye calentamiento, descansos y abdominales. El cardio va aparte y es opcional, aunque puede ser importante según tu objetivo.", options: durationOptions },
   { key: "place", title: "¿Dónde entrenas ahora?", description: "Si cambiaste de gimnasio o entrenas en casa, lo tenemos en cuenta.", options: placeOptions },
   { key: "equipment", title: "¿Qué material tienes en casa?", description: "Marca el material básico del que dispones o elige «Sin material».", options: ["Sin material", ...homeEquipmentOptions.map((option) => option.label)] },
   { key: "foodRestrictions", title: "¿Qué alergias o intolerancias debemos tener en cuenta?", description: "Estas selecciones se aplicarán directamente a tu nueva dieta.", options: foodRestrictionOptions },

@@ -19,6 +19,7 @@ function reset() {
     workout_planning_mode: "Manual",
   };
   db = {
+    users: [],
     profiles: [],
     onboarding_sessions: [{ id: "session", status: "completed", session_token_hash: tokenHash, auth_user_id: userId, converted_user_id: null, expires_at: "2099-01-01", started_at: "2026-01-01" }],
     onboarding_answers: Object.entries(answers).map(([question_key, answer_value]) => ({ onboarding_session_id: "session", question_key, answer_value })),
@@ -34,6 +35,7 @@ function query(table) {
   let payload;
   let single = false;
   let limit = Infinity;
+  let ignoreDuplicates = false;
   const filters = [];
   return {
     select() { return this; },
@@ -51,7 +53,7 @@ function query(table) {
     limit(value) { limit = value; return this; },
     update(value) { action = "update"; payload = value; return this; },
     insert(value) { action = "insert"; payload = value; return this; },
-    upsert(value) { action = "upsert"; payload = value; return this; },
+    upsert(value, options = {}) { action = "upsert"; payload = value; ignoreDuplicates = options.ignoreDuplicates === true; return this; },
     maybeSingle() { single = true; return this.run(); },
     single() { single = true; return this.run(); },
     then(resolve, reject) { return this.run().then(resolve, reject); },
@@ -67,6 +69,10 @@ function query(table) {
         const values = Array.isArray(payload) ? payload : [payload];
         const insertedRows = [];
         for (const value of values) {
+          if (table === "users" && db.users.some((row) => row.id === value.id)) {
+            if (ignoreDuplicates) continue;
+            return { data: null, error: { message: "duplicate user" } };
+          }
           if (table === "profiles" && db.profiles.some((row) => row.user_id === value.user_id)) return { data: null, error: { message: "duplicate profile" } };
           if (table === "body_measurements" && db.body_measurements.some((row) => row.user_id === value.user_id)) continue;
           if (table === "user_consents" && db.user_consents.some((row) => row.id === value.id)) continue;
@@ -91,6 +97,7 @@ async function convertAtomically(name, args) {
     fault = null;
     return { data: null, error: { message: "simulated transaction failure" } };
   }
+  if (!db.users.some((row) => row.id === args.p_user_id)) return { data: "user_missing", error: null };
   const session = db.onboarding_sessions.find((row) => row.id === args.p_session_id);
   if (!session || !["completed", "converted"].includes(session.status)) return { data: "invalid_session", error: null };
   if (session.expires_at <= new Date().toISOString() && session.converted_user_id !== args.p_user_id) return { data: "expired", error: null };
@@ -121,7 +128,7 @@ async function convertAtomically(name, args) {
 const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
   if (request === "@/lib/supabase/server") return { createClient: async () => ({ auth: {
-    getUser: async () => ({ data: { user: { id: userId, user_metadata: { name: "Ejemplo" } } } }),
+    getUser: async () => ({ data: { user: { id: userId, email: "ejemplo@example.test", user_metadata: { name: "Ejemplo" } } } }),
     exchangeCodeForSession: async () => ({ data: { session: { user: { id: userId, user_metadata: {} } } }, error: null }),
     updateUser: async () => ({ error: null }),
   } }) };
@@ -173,6 +180,7 @@ async function main() {
     assert.equal((await call()).status, 200);
     assert.equal(db.profiles[0].experience, "Entre 3 y 5 años");
     assert.equal(db.profiles[0].training_continuity, "Entreno fuerza de forma regular actualmente");
+    assert.deepEqual(db.users, [{ id: userId, email: "ejemplo@example.test" }]);
     assert.equal("training_technique" in db.profiles[0], false);
     assert.equal("motivation" in db.profiles[0], false);
     reset();
@@ -293,6 +301,12 @@ async function main() {
     assert.equal(db.user_consents.length, 2);
     assert.equal(db.body_measurements.length, 1);
     assert.equal(cookiesDeleted, 1);
+
+    reset();
+    fault = { key: "users:upsert", after: false };
+    assert.equal((await call()).status, 503);
+    assert.equal(db.users.length, 0);
+    assert.equal(db.profiles.length, 0);
 
     reset();
     fault = { key: "rpc", after: false };
